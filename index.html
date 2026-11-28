@@ -1097,7 +1097,12 @@ scoreContainerEl.classList.remove('hidden');
       document.body.classList.toggle('dark-mode');
     });
   }
-
+// a könyv lapozása a kvízen belüli vízszintes húzással
+(function(){var s=null;
+addEventListener('touchstart',function(e){s=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()}:null},{passive:true});
+addEventListener('touchend',function(e){if(!s||e.touches.length)return;var t=e.changedTouches[0],dx=t.clientX-s.x,dy=t.clientY-s.y;
+ if(parent!==window&&Math.abs(dx)>60&&Math.abs(dx)>1.5*Math.abs(dy)&&Date.now()-s.t<700)parent.postMessage({type:'quiz-nav',dir:dx<0?1:-1},'*');s=null},{passive:true});
+})();
   </script>
   
 </body>
