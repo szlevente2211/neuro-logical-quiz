@@ -403,12 +403,23 @@
     /******************************************************
      * 1) CONFIGURATION & QUESTION DATA (inlined)
      ******************************************************/
+    /* ---- URL-paraméterek (a könyv ezekkel hívja meg a kvízt; paraméter nélkül minden a régi) ----
+       ?tema=retina,latopalya   csak ezek a témakörök (a questions.json "category" értékei); "mind" vagy üres = az összes
+       &db=15                   hány kérdést húzzon (alap: 10); db=mind = a kiválasztott témakörök összes kérdése
+       &ido=20                  időkeret percben (alap: kérdésenként 90 másodperc)
+       &fix=1                   a könyvbe beágyazott, fix magasságú keret: a kvíz maga görgeti saját magát */
+    const qs = new URLSearchParams(location.search);
+    const TOPICS = (qs.get('tema') || '').split(',').map(x => x.trim()).filter(x => x && x !== 'mind');
+    const DB = qs.get('db');
+    const FIXED = qs.get('fix') === '1';
     const config = {
       // total time in seconds
       totalTime: 900,
       // how many questions to pick
       questionsToPick: 10
     };
+    if (DB === 'mind') config.questionsToPick = Infinity;
+    else if (/^\d+$/.test(DB || '') && parseInt(DB, 10) > 0) config.questionsToPick = parseInt(DB, 10);
 
     let questionPool = [];
 
@@ -429,7 +440,7 @@ let questionResults = [];
   // --- Folytatás frissítés után ---
   let originalPool = [];          // a kérdések az eredeti sorrendben
   let scoreAtQuestionStart = 0;   // a pontszám az aktuális kérdés kezdetekor
-  const STORAGE_KEY = 'neurokviz_progress_v2';
+  const STORAGE_KEY = 'neurokviz_progress_v2' + ((TOPICS.length || DB) ? ':' + TOPICS.join('+') + ':' + (DB || '') : '');  // külön mentés minden témakör/darabszám kombinációhoz
   const NAME_PREFIX = 'neurokviz:';  // a window.name tartalék előtagja
 
   // A kérdések azonosítása a questions.json "id" mezője alapján
@@ -466,6 +477,12 @@ let questionResults = [];
   // Görgetés kérése a beágyazó oldaltól ('bottom' = a kvíz aljára, 'top' = a tetejére).
   // A kis késleltetés azért kell, hogy a beágyazó oldal előbb megkapja az új magasságot.
   function requestScroll(where) {
+    if (FIXED) { // fix magasságú keretben a kvíz a saját ablakát görgeti
+      setTimeout(() => {
+        window.scrollTo({ top: where === 'bottom' ? document.documentElement.scrollHeight : 0, behavior: 'smooth' });
+      }, 150);
+      return;
+    }
     setTimeout(() => {
       postToParent({ type: 'quiz-scroll', where: where });
     }, 150);
@@ -593,6 +610,11 @@ let questionResults = [];
     }
 
     questionPool = await response.json();
+    if (TOPICS.length) questionPool = questionPool.filter(q => TOPICS.includes(q.category));
+    if (!questionPool.length) throw new Error('Nincs kérdés a megadott témakörben: ' + (TOPICS.join(', ') || '(összes)'));
+    config.questionsToPick = Math.min(config.questionsToPick, questionPool.length);
+    const mins = parseFloat(qs.get('ido'));
+    config.totalTime = mins > 0 ? Math.round(mins * 60) : config.questionsToPick * 90;
     originalPool = questionPool.slice();
 
     initQuiz(loadProgress(await getSavedRaw()));
@@ -1045,7 +1067,7 @@ scoreContainerEl.classList.remove('hidden');
    * így a beágyazás nem marad nagyobb a kérdés-válasz blokknál.
    ******************************************************/
   function reportHeight() {
-    if (window.parent === window) return; // nincs beágyazva
+    if (window.parent === window || FIXED) return; // nincs beágyazva, vagy fix magasságú keret
     const height = Math.ceil(Math.max(
       document.body.getBoundingClientRect().height,
       document.body.scrollHeight
