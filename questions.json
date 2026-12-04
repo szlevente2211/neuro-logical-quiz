@@ -828,24 +828,6 @@
     "type": "multiple"
   },
   {
-    "id": 47,
-    "category": "nem_tudatos_palyak",
-    "question": "Mely állítások igazak az intrinszik fotoszenzitív ganglionsejtekre?",
-    "options": [
-      "Melanopszint tartalmaznak.",
-      "Képesek közvetlenül érzékelni a fényt.",
-      "A csapok és pálcikák által közvetített információt nem integrálják.",
-      "Fontosak lehetnek a környezeti fényviszonyok érzékelésében.",
-      "A nagy felbontású tudatos látásért felelősek."
-    ],
-    "correctAnswers": [
-      0,
-      1,
-      3
-    ],
-    "type": "multiple"
-  },
-  {
     "id": 48,
     "category": "nem_tudatos_palyak",
     "question": "Mely struktúrák vesznek részt a pupillareflex klasszikus afferens-efferens ívében?",
