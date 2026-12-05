@@ -165,6 +165,17 @@
       background-color: var(--brand-100);
     }
 
+    /* ellenőrzés után a válaszlehetőségeken: zöld = helyes (bejelölve), zöld szaggatott + „kimaradt” = helyes, de nem jelölte, piros = tévesen bejelölt */
+    .option-item.locked.jo, .option-item.locked.jo:hover { border: 2px solid #1f9d55; background-color: #e6f6ec; }
+    .option-item.locked.kimaradt, .option-item.locked.kimaradt:hover { border: 2px dashed #1f9d55; background-color: var(--surface); }
+    .option-item.locked.rossz, .option-item.locked.rossz:hover { border: 2px solid #c62828; background-color: #fdeaea; }
+    .option-item .jel { flex-shrink: 0; align-self: center; font-weight: 700; font-size: 0.85em; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+    .option-item.jo .jel { color: #fff; background: #1f9d55; }
+    .option-item.kimaradt .jel { color: #1f6f43; background: #d7f0df; }
+    .option-item.rossz .jel { color: #fff; background: #c62828; }
+    .dark-mode .option-item.locked.jo { background-color: rgba(31, 157, 85, 0.18); }
+    .dark-mode .option-item.locked.rossz { background-color: rgba(198, 40, 40, 0.18); }
+
     .feedback {
       text-align: center;
       font-weight: 600;
@@ -386,6 +397,7 @@
     .napi-forras button { margin-top: 10px; }
     .napi-tobb { margin-top: 16px; }
     .napi-forras + .napi-forras { margin-top: 8px; }
+    .napi-reszlet + .napi-reszlet { margin-top: 6px; }
     /* kézzel írt magyarázat (a kérdésbankban, nem kötelező) */
     .magyarazat { margin-top: 12px; padding: 12px 14px; border-left: 4px solid #2f6fd6; border-radius: 8px; background: rgba(47, 111, 214, 0.08); text-align: left; line-height: 1.5; }
     .magyarazat b { display: block; margin-bottom: 4px; }
@@ -835,6 +847,18 @@ let questionResults = [];
     });
     optionsContainerEl.querySelectorAll('.option-item').forEach(item => {
       item.classList.add('locked');
+      // a helyes és a hibás válaszok jelölése magán a válaszlehetőségen
+      const idx = parseInt(item.querySelector('input').value, 10);
+      const helyes = correctSet.has(idx), jelolt = userSet.has(idx);
+      const fajta = helyes && jelolt ? 'jo' : helyes ? 'kimaradt' : jelolt ? 'rossz' : '';
+      item.classList.remove('jo', 'kimaradt', 'rossz');
+      const regi = item.querySelector('.jel'); if (regi) regi.remove();
+      if (fajta) {
+        item.classList.add(fajta);
+        const j = document.createElement('span'); j.className = 'jel';
+        j.textContent = fajta === 'jo' ? '✓' : fajta === 'rossz' ? '✗' : (q.type === 'single' ? 'ez a helyes' : 'kimaradt');
+        item.appendChild(j);
+      }
     });
 
     if (fraction === 1) {
@@ -892,10 +916,7 @@ let questionResults = [];
     const escapeHTML = (str) =>
       str.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-    // A helyes válaszok egymás alatt (egy sorban egy válasz)
-    const correctAnswersText = '<ul class="helyes-lista">' + question.correctAnswers
-      .map(idx => '<li>' + escapeHTML(question.options[idx]) + '</li>')
-      .join('') + '</ul>';
+    // a helyes válaszok a válaszlehetőségeken vannak jelölve (submitAnswer)
 
     if (status === 'correct') {
       feedbackEl.classList.add('correct');
@@ -903,12 +924,10 @@ let questionResults = [];
     } else if (status === 'partial') {
       feedbackEl.classList.add('partial');
       const percent = (fraction * 100).toFixed(0);
-      feedbackEl.innerHTML = `Részben helyes (${percent}%).<br/>
-        Helyes válaszok:${correctAnswersText}`;
+      feedbackEl.innerHTML = `Részben helyes (${percent}%).`;
     } else {
       feedbackEl.classList.add('incorrect');
-      feedbackEl.innerHTML = `Helytelen!<br/>
-        Helyes válaszok:${correctAnswersText}`;
+      feedbackEl.innerHTML = `Helytelen!`;
     }
 
     if (status !== 'correct' && typeof question.magyarazat === 'string' && question.magyarazat.trim()) {
@@ -1214,14 +1233,16 @@ scoreContainerEl.classList.remove('hidden');
         if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-forras-v' || String(e.data.id) !== String(q.id)) return;
         window.removeEventListener('message', onMsg);
         if (!e.data.van || !hova.isConnected) return;
-        const T = Array.isArray(e.data.talalatok) ? e.data.talalatok.slice(0, 2) : [{ cim: e.data.cim, reszlet: e.data.reszlet }];
+        // egy doboz lapcsoportonként: ha minden részlet ugyanazon a lapon van, egy gomb van
+        const T = Array.isArray(e.data.talalatok) ? e.data.talalatok.slice(0, 5) : [{ cim: e.data.cim, reszlet: e.data.reszlet }];
         T.forEach((x, n) => {
           const box = document.createElement('div'); box.className = 'napi-forras';
           const b = document.createElement('b'); b.textContent = '📖 A könyvből – ' + x.cim;
-          const t = document.createElement('div'); t.textContent = '„' + x.reszlet + '”';
+          box.appendChild(b);
+          (Array.isArray(x.reszletek) ? x.reszletek : [x.reszlet]).forEach(r => { const t = document.createElement('div'); t.className = 'napi-reszlet'; t.textContent = '„' + r + '”'; box.appendChild(t); });
           const g = document.createElement('button'); g.textContent = 'Ugrás a könyvbe';
           g.addEventListener('click', () => postToParent({ type: 'quiz-ugras', id: q.id, n: n }));
-          box.append(b, t, g); hova.appendChild(box);
+          box.appendChild(g); hova.appendChild(box);
         });
       }
       window.addEventListener('message', onMsg);
