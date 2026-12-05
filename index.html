@@ -408,8 +408,19 @@
     .magyarazat b { display: block; margin-bottom: 4px; }
     body.napi .timer { display: none; }
     .napi-mod { display: none; }
-    body.napi .napi-mod { display: block; font-weight: 700; color: var(--header-count); }
-    body.napi .napi-mod.szabad { color: #2f7d4f; }
+    body.napi .napi-mod { display: block; font-weight: 700; color: var(--header-count); padding: 4px 12px; border-radius: 999px; background: rgba(47, 111, 214, 0.1); }
+    body.napi .napi-mod.szabad { color: #1f6b3f; background: #dff1e5; }
+    /* szabad gyakorlás: zöld keret, hogy ne keveredjen a mai ismétléssel */
+    body.napi.szabad .quiz-layout { border-top-color: #2f7d4f; background-color: #f6fbf7; }
+    .napi-szabad-doboz { margin-top: 16px; padding: 12px 14px; border: 2px solid #2f7d4f; border-left-width: 6px; border-radius: 10px; background: #fff; color: #1d3a27; text-align: left; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+    .napi-szabad-doboz::before { content: "🏋 Szabad gyakorlás · nem kötelező"; display: block; margin: -2px 0 8px; font-size: .8em; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #2f7d4f; }
+    .napi-szabad-doboz .napi-maradt { margin: 0; }
+    .napi-szabad-doboz .napi-maradt b { display: block; margin-bottom: 4px; }
+    .napi-szabad-doboz .napi-tobb { margin-top: 10px; background: #2f7d4f; border-color: #2f7d4f; color: #fff; }
+    .napi-abra-box { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid rgba(0,0,0,.12); text-align: left; }
+    .napi-abra-box p { margin: 4px 0; }
+    .napi-abra-box ul { margin: 2px 0 0; }
+    .napi-abra-jo { color: #2f7d4f; }
     .napi-maradt { margin: 6px 0 0; }
   </style>
 </head>
@@ -1205,6 +1216,7 @@ scoreContainerEl.classList.remove('hidden');
       const tb = document.querySelector('.napi-tobb'), m = document.querySelector('.napi-maradt'), meg = napiVanMeg(napiA);
       if (tb) tb.textContent = meg ? 'Következő kör' : 'Szabad gyakorlás';
       if (m && meg) m.textContent = '📅 A vizsgadátum miatt mára még jönnek új kérdések. A következő kör ezekből jön.';
+      const bx = document.querySelector('.napi-szabad-doboz'); if (bx && meg) bx.className = '';
     };
     function rajz() {
       d.replaceChildren();
@@ -1230,7 +1242,7 @@ scoreContainerEl.classList.remove('hidden');
   }
   let napiMaRossz = new Set();
   let napiSzabad = false;   // az aktuális kör szabad gyakorlás (mára már nincs esedékes és új)
-  function napiModJel() { const m = document.getElementById('napi-mod'); if (!m) return; m.textContent = napiSzabad ? '🏋 Szabad gyakorlás' : '📅 Mai ismétlés'; m.classList.toggle('szabad', napiSzabad); try { sessionStorage.setItem('neurokviz_napi_mod', napiSzabad ? '1' : ''); } catch (e) {} }   // a pluszkörben a ma már rontott kérdések (ezeknél nincs Nehéz/Jó/Könnyű: ma már az első válasz számított)
+  function napiModJel() { const m = document.getElementById('napi-mod'); if (!m) return; m.textContent = napiSzabad ? '🏋 Szabad gyakorlás · nem kötelező' : '📅 Mai ismétlés'; m.classList.toggle('szabad', napiSzabad); document.body.classList.toggle('szabad', napiSzabad); try { sessionStorage.setItem('neurokviz_napi_mod', napiSzabad ? '1' : ''); } catch (e) {} }   // a pluszkörben a ma már rontott kérdések (ezeknél nincs Nehéz/Jó/Könnyű: ma már az első válasz számított)
   function napiLista(a, tobb) {
     const byId = new Map(originalPool.filter(q => q.id !== undefined && q.id !== null).map(q => [String(q.id), q]));
     const ism = new Set((a.ism || []).map(String));
@@ -1272,8 +1284,11 @@ scoreContainerEl.classList.remove('hidden');
     fb.className = 'final-feedback excellent';
     fb.replaceChildren();
     const h = document.createElement('p'); const b = document.createElement('strong'); b.textContent = cim; h.appendChild(b); fb.appendChild(h);
-    if (szoveg) { const p = document.createElement('p'); p.textContent = szoveg; fb.appendChild(p); }
-    if (gomb) napiTobbGomb(fb);
+    // a szabad gyakorlás ajánlata külön, zöld dobozban
+    const hova = gomb ? document.createElement('div') : fb;
+    if (gomb) { hova.className = 'napi-szabad-doboz'; fb.appendChild(hova); }
+    if (szoveg) { const p = document.createElement('p'); p.className = gomb ? 'napi-maradt' : ''; p.textContent = szoveg; hova.appendChild(p); }
+    if (gomb) napiTobbGomb(hova);
     napiVizsgaSor(fb);
     scoreContainerEl.querySelector('h2').textContent = 'Napi ismétlés';
     scoreContainerEl.classList.remove('hidden');
@@ -1365,7 +1380,12 @@ scoreContainerEl.classList.remove('hidden');
         if (e.source !== window.parent || !e.data) return;
         const d = e.data;
         if (d.type === 'quiz-napi-abra-v') { van = !!d.van; if (!d.van) { window.removeEventListener('message', onMsg); resolve(d.ok === 'nincs' ? { jo: 0, ossz: 0, nincs: true } : null); } }
-        else if (d.type === 'quiz-napi-abra-kesz') { window.removeEventListener('message', onMsg); resolve({ jo: Math.max(0, d.jo | 0), ossz: Math.max(0, d.ossz | 0) }); }
+        else if (d.type === 'quiz-napi-abra-kesz') {
+          window.removeEventListener('message', onMsg);
+          const str = x => String(x == null ? '' : x).slice(0, 120);
+          const tem = (Array.isArray(d.tem) ? d.tem : []).slice(0, 20).map(t => ({ cim: str(t && t.cim), jo: Math.max(0, (t && t.jo) | 0), ossz: Math.max(0, (t && t.ossz) | 0), rossz: (Array.isArray(t && t.rossz) ? t.rossz : []).slice(0, 10).map(str) })).filter(t => t.cim && t.ossz);
+          resolve({ jo: Math.max(0, d.jo | 0), ossz: Math.max(0, d.ossz | 0), tem });
+        }
       }
       window.addEventListener('message', onMsg);
       postToParent({ type: 'quiz-napi-abra', szabad: napiSzabad });
@@ -1390,9 +1410,20 @@ scoreContainerEl.classList.remove('hidden');
       hova.appendChild(p); return;
     }
     if (!ab || !ab.ossz) return;
+    // ábránként (téma): ami hibátlan volt, és amit még gyakorolni kell (az elrontott területekkel)
+    const box = document.createElement('div'); box.className = 'napi-abra-box';
     const p = document.createElement('p'); p.className = 'napi-abra-ered';
-    p.textContent = 'Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' helyes.';
-    hova.insertBefore(p, hova.firstChild);
+    p.textContent = '🖼 Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' helyes.';
+    box.appendChild(p);
+    const T = ab.tem || [], jo = T.filter(t => t.jo === t.ossz), rossz = T.filter(t => t.jo < t.ossz);
+    if (jo.length) { const q = document.createElement('p'); q.className = 'napi-abra-jo'; q.textContent = '✓ Jól ment: ' + jo.map(t => t.cim).join(', '); box.appendChild(q); }
+    if (rossz.length) {
+      const q = document.createElement('p'); q.className = 'napi-abra-rossz'; q.textContent = '✗ Még gyakorold:'; box.appendChild(q);
+      const ul = document.createElement('ul');
+      rossz.forEach(t => { const li = document.createElement('li'); li.textContent = t.cim + (t.rossz.length ? ' (' + [...new Set(t.rossz)].join(', ') + ')' : ''); ul.appendChild(li); });
+      box.appendChild(ul);
+    }
+    hova.appendChild(box);
   }
   // a kör vége; abKesz: a már lezajlott ábrafeladatok eredménye (ha a körben csak ábrafeladat volt)
   async function napiVege(abKesz) {
@@ -1413,9 +1444,11 @@ scoreContainerEl.classList.remove('hidden');
       const d = kMeg ? (a2.due || []).length : 0, u = kMeg ? Math.min(napiUjMa(a2, napiUjDb(a2)), napiUjDb(a2)) : 0, r = [];
       if (d) r.push((d >= 40 ? '40+' : d) + ' esedékes'); if (u) r.push(u + ' új');
       p.textContent = '📅 Mára még hátravan: ' + (r.length ? r.join(' és ') + ' kérdés' : '') + (abMeg ? (r.length ? ', valamint ' : '') + 'ábrafeladat' : '') + '. A következő kör ezekből jön.';
-    } else p.textContent = '✓ Mára nincs több esedékes kérdés és ábrafeladat. Innentől szabad gyakorlás jön, nem kötelező: a ma rontott, egy új és a legbizonytalanabb kérdések és ábrák.';
-    fb.appendChild(p);
-    napiTobbGomb(fb, meg ? 'Következő kör' : 'Szabad gyakorlás');
+    } else p.innerHTML = '<b>✓ Mára nincs több esedékes kérdés és ábrafeladat.</b>Innentől szabad gyakorlás jön, nem kötelező: a ma rontott, egy új és a legbizonytalanabb kérdések és ábrák.';
+    let hova = fb;
+    if (!meg) { hova = document.createElement('div'); hova.className = 'napi-szabad-doboz'; fb.appendChild(hova); }
+    hova.appendChild(p);
+    napiTobbGomb(hova, meg ? 'Következő kör' : 'Szabad gyakorlás');
     napiVizsgaSor(document.getElementById('final-feedback'));
     scoreContainerEl.classList.remove('hidden');
   }
