@@ -1290,11 +1290,14 @@ scoreContainerEl.classList.remove('hidden');
     if (a && !a.nincs) napiA = a;
     if (!a) { napiUzenet('A napi ismétlés most nem tölthető be.', 'Ellenőrizd a kapcsolatot, és nyisd meg újra ezt az oldalt.', false); return; }
     if (a.nincs) { napiUzenet('A napi ismétlés a személyes részhez tartozik.', 'Kapcsold be a személyes részt, és nyisd meg újra ezt az oldalt.', false); return; }
-    const L = napiLista(a, tobb);
+    // ha mára csak ábrafeladat maradt, a „Következő kör” csak abból áll (nem szabad gyakorlás)
+    let L;
+    if (tobb && !napiVanMeg(a) && await napiAbraMeg() > 0) { napiSzabad = false; napiMaRossz = new Set(); L = []; }
+    else L = napiLista(a, tobb);
     if (!L.length) {
       // nincs esedékes kérdés: az ábrafeladatok ettől még jöhetnek
       const ab = await napiAbra();
-      if (ab && ab.ossz) { napiUzenet('Mára minden ismétlés kész.', 'Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' helyes. Holnap újabb esedékes feladatok jönnek. Ha van kedved, szabadon gyakorolhatsz még (nem kötelező).', true); requestScroll('top'); return; }
+      if (ab && ab.ossz) { questionResults = []; await napiVege(ab); requestScroll('top'); return; }
       if (!(a.ism || []).length && !(a.temak || []).length && !(a.abra && (a.abra.ism || []).length)) napiUzenet('Még nincs ismételnivaló.', 'Nyiss meg egy leckét, és oldd meg a végén a kvízt: a kérdései innentől itt ismétlődnek, a megfelelő időközönként.', true);
       else napiUzenet('Mára minden ismétlés kész.', 'Holnap újabb esedékes kérdések jönnek. Ha van kedved, szabadon gyakorolhatsz még (nem kötelező).', true);
       requestScroll('top');
@@ -1365,8 +1368,19 @@ scoreContainerEl.classList.remove('hidden');
         else if (d.type === 'quiz-napi-abra-kesz') { window.removeEventListener('message', onMsg); resolve({ jo: Math.max(0, d.jo | 0), ossz: Math.max(0, d.ossz | 0) }); }
       }
       window.addEventListener('message', onMsg);
-      postToParent({ type: 'quiz-napi-abra' });
+      postToParent({ type: 'quiz-napi-abra', szabad: napiSzabad });
       setTimeout(() => { if (van === null) { window.removeEventListener('message', onMsg); resolve(null); } }, 15000);
+    });
+  }
+  // van-e még mára ábrafeladat (a könyv nézi meg): darabszám, 0 ha nincs vagy nem válaszol
+  function napiAbraMeg() {
+    return new Promise(resolve => {
+      if (window.parent === window) { resolve(0); return; }
+      let kesz = false;
+      function onMsg(e) { if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-napi-abra-meg-v') return; kesz = true; window.removeEventListener('message', onMsg); resolve(Math.max(0, e.data.db | 0)); }
+      window.addEventListener('message', onMsg);
+      postToParent({ type: 'quiz-napi-abra-meg' });
+      setTimeout(() => { if (!kesz) { window.removeEventListener('message', onMsg); resolve(0); } }, 8000);
     });
   }
   function napiAbraSor(ab, hova) {
@@ -1380,24 +1394,26 @@ scoreContainerEl.classList.remove('hidden');
     p.textContent = 'Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' helyes.';
     hova.insertBefore(p, hova.firstChild);
   }
-  async function napiVege() {
+  // a kör vége; abKesz: a már lezajlott ábrafeladatok eredménye (ha a körben csak ábrafeladat volt)
+  async function napiVege(abKesz) {
     clearProgress();
     document.getElementById('quiz-layout').style.display = 'none';
-    const ab = await napiAbra();
+    const ab = abKesz !== undefined ? abKesz : await napiAbra();
     const R = questionResults.filter(r => !r.ism);
     const finalScore = R.length ? R.reduce((s, r) => s + r.fraction, 0) / R.length * 100 : 0;
     const a2 = await napiKer(false); if (a2 && !a2.nincs) napiA = a2;
-    const meg = napiVanMeg(a2), fb = document.getElementById('final-feedback');
+    const abMeg = napiSzabad ? 0 : await napiAbraMeg();
+    const kMeg = napiVanMeg(a2), meg = kMeg || abMeg > 0, fb = document.getElementById('final-feedback');
     scoreContainerEl.querySelector('h2').textContent = meg ? 'Kész ez a kör!' : napiSzabad ? 'Kész a gyakorlás!' : 'A mai ismétlés kész! ✓';
-    scorePercentEl.textContent = finalScore.toFixed(0) + '%';
-    renderFinalFeedback(finalScore);
+    if (R.length) { scorePercentEl.textContent = finalScore.toFixed(0) + '%'; renderFinalFeedback(finalScore); }
+    else { scorePercentEl.textContent = ''; fb.className = 'final-feedback excellent'; fb.replaceChildren(); }
     napiAbraSor(ab, fb);
     const p = document.createElement('p'); p.className = 'napi-maradt';
     if (meg) {
-      const d = (a2.due || []).length, u = Math.min(napiUjMa(a2, napiUjDb(a2)), napiUjDb(a2)), r = [];
+      const d = kMeg ? (a2.due || []).length : 0, u = kMeg ? Math.min(napiUjMa(a2, napiUjDb(a2)), napiUjDb(a2)) : 0, r = [];
       if (d) r.push((d >= 40 ? '40+' : d) + ' esedékes'); if (u) r.push(u + ' új');
-      p.textContent = '📅 Mára még hátravan: ' + r.join(' és ') + ' kérdés. A következő kör ezekből jön.';
-    } else p.textContent = '✓ Mára nincs több esedékes kérdés. Innentől szabad gyakorlás jön, nem kötelező: a ma rontott, egy új és a legbizonytalanabb kérdések.';
+      p.textContent = '📅 Mára még hátravan: ' + (r.length ? r.join(' és ') + ' kérdés' : '') + (abMeg ? (r.length ? ', valamint ' : '') + 'ábrafeladat' : '') + '. A következő kör ezekből jön.';
+    } else p.textContent = '✓ Mára nincs több esedékes kérdés és ábrafeladat. Innentől szabad gyakorlás jön, nem kötelező: a ma rontott, egy új és a legbizonytalanabb kérdések és ábrák.';
     fb.appendChild(p);
     napiTobbGomb(fb, meg ? 'Következő kör' : 'Szabad gyakorlás');
     napiVizsgaSor(document.getElementById('final-feedback'));
