@@ -374,6 +374,15 @@
       background: transparent !important;
       background-color: transparent !important;
     }
+    /* ===== NAPI ISMÉTLÉS (?mod=napi) ===== */
+    .napi-ert { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
+    .napi-ert span { width: 100%; font-size: 0.95em; opacity: 0.8; }
+    .napi-ert button { flex: 1 1 0; min-width: 90px; }
+    .napi-forras { margin-top: 12px; padding: 12px 14px; border-left: 4px solid #c4961f; border-radius: 8px; background: rgba(196, 150, 31, 0.1); font-size: 0.95em; line-height: 1.5; }
+    .napi-forras b { display: block; margin-bottom: 4px; }
+    .napi-forras button { margin-top: 10px; }
+    .napi-tobb { margin-top: 16px; }
+    body.napi .timer { display: none; }
   </style>
 </head>
 <body>
@@ -418,6 +427,9 @@
     const TOPICS = (qs.get('tema') || '').split(',').map(x => x.trim()).filter(x => x && x !== 'mind');
     const DB = qs.get('db');
     const FIXED = qs.get('fix') === '1';
+    // &mod=napi   napi ismétlés: a kérdéseket a könyv ütemezője adja (nincs sorsolás és időzítő); a lecke végi kvíz ettől független
+    const NAPI = qs.get('mod') === 'napi';
+    const maNap = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5); };
     const config = {
       // total time in seconds
       totalTime: 900,
@@ -446,7 +458,7 @@ let questionResults = [];
   // --- Folytatás frissítés után ---
   let originalPool = [];          // a kérdések az eredeti sorrendben
   let scoreAtQuestionStart = 0;   // a pontszám az aktuális kérdés kezdetekor
-  const STORAGE_KEY = 'neurokviz_progress_v2' + ((TOPICS.length || DB) ? ':' + TOPICS.join('+') + ':' + (DB || '') : '');  // külön mentés minden témakör/darabszám kombinációhoz
+  const STORAGE_KEY = NAPI ? 'neurokviz_napi' : 'neurokviz_progress_v2' + ((TOPICS.length || DB) ? ':' + TOPICS.join('+') + ':' + (DB || '') : '');  // külön mentés minden témakör/darabszám kombinációhoz
   const NAME_PREFIX = 'neurokviz:';  // a window.name tartalék előtagja
 
   // A kérdések azonosítása a questions.json "id" mezője alapján
@@ -506,6 +518,7 @@ let questionResults = [];
       questionResults: questionResults.slice(0, currentIndex),
       answered: answered,
       checked: answered ? answeredChecked : [],
+      nap: NAPI ? maNap() : undefined,
     });
     // 1) a kvíz saját tárolójába (ha a böngésző engedi) – több helyre, tartalékként
     try { localStorage.setItem(STORAGE_KEY, json); } catch (e) {}
@@ -552,7 +565,7 @@ let questionResults = [];
       if (!s || !Array.isArray(s.selectedIds)) return null;
 
       const expected = Math.min(config.questionsToPick, originalPool.length);
-      if (s.selectedIds.length !== expected) return null;
+      if (NAPI ? (s.nap !== maNap() || !s.selectedIds.length) : s.selectedIds.length !== expected) return null;
 
       // az id-k alapján keressük vissza a kérdéseket a questions.json-ból
       const questions = s.selectedIds.map(findByKey);
@@ -563,7 +576,7 @@ let questionResults = [];
       if (idx < 0) idx = s.currentIndex;
       if (!Number.isInteger(idx) || idx < 0 || idx >= questions.length) return null;
 
-      if (typeof s.timeRemaining !== 'number' || s.timeRemaining <= 0) return null;
+      if (!NAPI && (typeof s.timeRemaining !== 'number' || s.timeRemaining <= 0)) return null;
       if (typeof s.score !== 'number' || s.score < 0) return null;
 
       // ha az aktuális kérdésnél már megnyomta az Ellenőrzést, a bejelölt válaszai is visszajönnek
@@ -623,6 +636,7 @@ let questionResults = [];
     config.totalTime = mins > 0 ? Math.round(mins * 60) : config.questionsToPick * 90;
     originalPool = questionPool.slice();
 
+    if (NAPI) { document.body.classList.add('napi'); napiIndul(); return; }
     initQuiz(loadProgress(await getSavedRaw()));
   } catch (error) {
   console.error('Kérdésbank betöltési hiba:', error);
@@ -631,10 +645,17 @@ let questionResults = [];
 }
 });
 
-  function initQuiz(saved) {
+  function initQuiz(saved, lista) {
     let restoredChecked = null; // ha az aktuális kérdésnél már ellenőrzött, az ő válaszai
 
-    if (saved) {
+    if (lista) {
+      // napi ismétlés: a könyv ütemezője szerinti kérdések
+      selectedQuestions = lista;
+      currentIndex = 0;
+      userScore = 0;
+      timeRemaining = 0;
+      questionResults = [];
+    } else if (saved) {
       // Folytatás ott, ahol abbahagyta
       selectedQuestions = saved.questions;
       currentIndex = saved.currentIndex;
@@ -664,9 +685,9 @@ let questionResults = [];
     scoreContainerEl.classList.add('hidden');
     document.getElementById('quiz-layout').style.display = 'block';
 
-    // Start timer
+    // Start timer (a napi ismétlésben nincs időkeret)
     if (timerInterval) clearInterval(timerInterval);
-    timerInterval = setInterval(updateTimer, 1000);
+    if (!NAPI) timerInterval = setInterval(updateTimer, 1000);
 
     // Render first question
     renderQuestion(restoredChecked);
@@ -815,11 +836,15 @@ let questionResults = [];
       showFeedback('incorrect', q, fraction);
     }
 
-    userScore += fraction;
+    // napi ismétlés: ugyanaz a kérdés másodszor (a végén megismételve) már nem számít az eredménybe
+    const ism = NAPI && selectedQuestions.indexOf(q) < currentIndex;
+    if (!ism) userScore += fraction;
     questionResults.push({
       category: q.category,
-      fraction: fraction
+      fraction: fraction,
+      ism: ism
     });
+    if (NAPI && !ism && fraction < 1 && !visszaallitas) selectedQuestions.push(q);
 
     // A bejelölt válaszok azonnal mentésre kerülnek (frissítés után is megmaradnak)
     saveProgress();
@@ -878,6 +903,7 @@ let questionResults = [];
     // Hide check button, show next
     checkBtn.classList.add('hidden');
     nextBtn.classList.remove('hidden');
+    if (NAPI) napiVisszajelzes(status, question);
   }
 
   /******************************************************
@@ -940,6 +966,7 @@ function renderFinalFeedback(finalScore) {
   const categoryScores = {};
 
   for (const result of questionResults) {
+    if (result.ism) continue; // napi ismétlés: a végén megismételt kérdés nem számít
     const key = normalizeCategory(result.category);
 
     if (!categoryScores[key]) {
@@ -985,6 +1012,12 @@ function renderFinalFeedback(finalScore) {
   } else {
     level = 'excellent';
     heading = 'Gratulálunk! Kiválóan teljesítetted a vizsgát!';
+    threshold = 80;
+  }
+
+  if (NAPI) {
+    level = 'excellent';
+    heading = 'Ma ' + questionResults.filter(r => !r.ism).length + ' kérdést ismételtél.';
     threshold = 80;
   }
 
@@ -1044,6 +1077,7 @@ function renderFinalFeedback(finalScore) {
     
     
   function endQuiz() {
+    if (NAPI) { napiVege(); return; }
     clearInterval(timerInterval);
     timerInterval = null;
     clearProgress(); // a befejezett teszt után frissítéskor újraindul
@@ -1058,6 +1092,127 @@ scorePercentEl.textContent = finalScore.toFixed(2) + '%';
 renderFinalFeedback(finalScore);
 
 scoreContainerEl.classList.remove('hidden');
+  }
+
+  /******************************************************
+   * 10/b) NAPI ISMÉTLÉS
+   * A könyv (a hallgató saját, szinkronizált adataiból) megmondja, mely kérdések esedékesek;
+   * a kártyát innen, a kérdésbankból rakjuk össze. A válaszok a megszokott quiz-answer üzenettel mennek.
+   ******************************************************/
+  function keverd(a) { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
+  function napiKer(tobb) {
+    return new Promise(resolve => {
+      if (window.parent === window) { resolve(null); return; }
+      let kesz = false;
+      function onMsg(e) {
+        if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-napi') return;
+        kesz = true; window.removeEventListener('message', onMsg); resolve(e.data.adat || null);
+      }
+      window.addEventListener('message', onMsg);
+      postToParent({ type: 'quiz-napi-ker', tobb: !!tobb });
+      setTimeout(() => { if (!kesz) { window.removeEventListener('message', onMsg); resolve(null); } }, 10000);
+    });
+  }
+  function napiLista(a, tobb) {
+    const byId = new Map(originalPool.filter(q => q.id !== undefined && q.id !== null).map(q => [String(q.id), q]));
+    const ism = new Set((a.ism || []).map(String));
+    const temak = (a.temak || []).map(String);
+    const temaOk = q => temak.includes('mind') || temak.includes(q.category);
+    const ujak = keverd(originalPool.filter(q => !ism.has(String(q.id)) && temaOk(q)));
+    let L;
+    if (!tobb) {
+      L = (a.due || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, 6);
+      if (L.length < 6) L = L.concat(ujak.slice(0, Math.min(a.uj || 0, 6 - L.length)));
+    } else {
+      L = (a.gyenge || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, 5);
+      if (L.length < 5) L = L.concat(ujak.slice(0, 5 - L.length));
+      if (L.length < 5) L = L.concat(keverd(originalPool.filter(q => !L.includes(q))).slice(0, 5 - L.length));
+    }
+    return L;
+  }
+  function napiUzenet(cim, szoveg, gomb) {
+    clearProgress();
+    document.getElementById('quiz-layout').style.display = 'none';
+    scorePercentEl.textContent = '';
+    const fb = document.getElementById('final-feedback');
+    fb.className = 'final-feedback excellent';
+    fb.replaceChildren();
+    const h = document.createElement('p'); const b = document.createElement('strong'); b.textContent = cim; h.appendChild(b); fb.appendChild(h);
+    if (szoveg) { const p = document.createElement('p'); p.textContent = szoveg; fb.appendChild(p); }
+    if (gomb) napiTobbGomb(fb);
+    scoreContainerEl.querySelector('h2').textContent = 'Napi ismétlés';
+    scoreContainerEl.classList.remove('hidden');
+  }
+  function napiTobbGomb(hova) {
+    const b = document.createElement('button');
+    b.className = 'napi-tobb'; b.textContent = 'Még 5 kérdés';
+    b.addEventListener('click', () => { b.disabled = true; napiInditas(true); });
+    hova.appendChild(b);
+  }
+  async function napiInditas(tobb) {
+    const a = await napiKer(tobb);
+    if (!a) { napiUzenet('A napi ismétlés most nem tölthető be.', 'Ellenőrizd a kapcsolatot, és nyisd meg újra ezt az oldalt.', false); return; }
+    if (a.nincs) { napiUzenet('A napi ismétlés a személyes részhez tartozik.', 'Kapcsold be a személyes részt, és nyisd meg újra ezt az oldalt.', false); return; }
+    const L = napiLista(a, tobb);
+    if (!L.length) {
+      if (!(a.ism || []).length && !(a.temak || []).length) napiUzenet('Még nincs ismételnivaló.', 'Nyiss meg egy leckét, és oldd meg a végén a kvízt: a kérdései innentől itt ismétlődnek, a megfelelő időközönként.', true);
+      else napiUzenet('Mára minden ismétlés kész.', 'Holnap újabb esedékes kérdések jönnek. Ha van kedved, gyakorolhatsz még.', true);
+      requestScroll('top');
+      return;
+    }
+    scoreContainerEl.querySelector('h2').textContent = 'Végső eredményed:';
+    initQuiz(null, L);
+    requestScroll('top');
+  }
+  async function napiIndul() {
+    const saved = loadProgress(await getSavedRaw());
+    if (saved) initQuiz(saved); else napiInditas(false);
+  }
+  function napiVisszajelzes(status, q) {
+    const ism = selectedQuestions.indexOf(q) < currentIndex;
+    if (status === 'correct' && !ism) {
+      // csak helyes válasz után: mennyire volt nehéz (ettől függ, mikor jön újra)
+      nextBtn.classList.add('hidden');
+      const d = document.createElement('div');
+      d.className = 'napi-ert';
+      d.innerHTML = '<span>Mennyire ment könnyen?</span>';
+      [[2, 'Nehéz'], [3, 'Jó'], [4, 'Könnyű']].forEach(([g, t]) => {
+        const b = document.createElement('button');
+        b.textContent = t;
+        b.addEventListener('click', () => { postToParent({ type: 'quiz-ertekeles', id: q.id, ertek: g }); nextBtn.click(); });
+        d.appendChild(b);
+      });
+      feedbackEl.appendChild(d);
+    } else if (status !== 'correct') {
+      // hibás vagy részben helyes válasz: a könyv megkeresi a hozzá tartozó részt
+      const box = document.createElement('div');
+      box.className = 'napi-forras'; box.hidden = true;
+      feedbackEl.appendChild(box);
+      const kerdes = q.question, valaszok = q.correctAnswers.map(i => q.options[i]);
+      function onMsg(e) {
+        if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-forras-v' || String(e.data.id) !== String(q.id)) return;
+        window.removeEventListener('message', onMsg);
+        if (!e.data.van || !box.isConnected) return;
+        const b = document.createElement('b'); b.textContent = '📖 A könyvből – ' + e.data.cim;
+        const t = document.createElement('div'); t.textContent = '„' + e.data.reszlet + '”';
+        const g = document.createElement('button'); g.textContent = 'Ugrás a könyvbe';
+        g.addEventListener('click', () => postToParent({ type: 'quiz-ugras', id: q.id }));
+        box.append(b, t, g); box.hidden = false;
+      }
+      window.addEventListener('message', onMsg);
+      postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok });
+    }
+  }
+  function napiVege() {
+    clearProgress();
+    document.getElementById('quiz-layout').style.display = 'none';
+    const R = questionResults.filter(r => !r.ism);
+    const finalScore = R.length ? R.reduce((s, r) => s + r.fraction, 0) / R.length * 100 : 0;
+    scoreContainerEl.querySelector('h2').textContent = 'A mai ismétlés kész!';
+    scorePercentEl.textContent = finalScore.toFixed(0) + '%';
+    renderFinalFeedback(finalScore);
+    napiTobbGomb(document.getElementById('final-feedback'));
+    scoreContainerEl.classList.remove('hidden');
   }
 
   /******************************************************
