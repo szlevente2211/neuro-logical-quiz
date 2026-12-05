@@ -1373,6 +1373,8 @@ function addQuestion() {
     // a könyvszerkesztőben rögzített források válaszszövegenként vannak: amelyik válasz szövege megváltozott, annak a forrása törlődik
     let ujra = false;
     if (q.forrasok && typeof q.forrasok === 'object') { const van = new Set(q.options.map(String)); Object.keys(q.forrasok).forEach(k => { if (!van.has(k)) { delete q.forrasok[k]; ujra = true; } }); if (!Object.keys(q.forrasok).length) delete q.forrasok; }
+    // a válaszonkénti magyarázat is a válasz szövegéhez tartozik: a megváltozott válaszé törlődik
+    if (q.magyarazatok && typeof q.magyarazatok === 'object') { const van = new Set(q.options.map(String)); Object.keys(q.magyarazatok).forEach(k => { if (!van.has(k)) delete q.magyarazatok[k]; }); if (!Object.keys(q.magyarazatok).length) delete q.magyarazatok; }
     if (Array.isArray(regiOpt)) { const regi = new Set(regiOpt.map(String)); if (q.options.some(o => !regi.has(String(o)))) ujra = true; }
     if (ujra && q.forrasKesz) { delete q.forrasKesz; forrasUjra = true; }
     return q; };
@@ -1932,7 +1934,7 @@ function clearForm() {
                 q.type === "single"
                   ? "Egy helyes válasz"
                   : "Több helyes válasz"
-              }${q.forras ? " · 📖 kézi forrás" : ""}${q.forrasKesz ? " · ✓ források átnézve" : q.forrasok ? " · 📌 források részben átnézve" : ""}${q.magyarazat ? " · 💬 magyarázat" : ""}
+              }${q.forras ? " · 📖 kézi forrás" : ""}${q.forrasKesz ? " · ✓ források átnézve" : q.forrasok ? " · 📌 források részben átnézve" : ""}${q.magyarazat || q.magyarazatok ? " · 💬 magyarázat" : ""}
             </div>
 
             <div class="question-text">
