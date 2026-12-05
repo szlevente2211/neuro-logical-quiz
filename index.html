@@ -374,6 +374,9 @@
       background: transparent !important;
       background-color: transparent !important;
     }
+    /* a helyes válaszok listája a visszajelzésben: egy sorban egy válasz */
+    .helyes-lista { display: inline-block; text-align: left; margin: 6px 0 0; padding-left: 1.2em; }
+    .helyes-lista li { margin: 3px 0; }
     /* ===== NAPI ISMÉTLÉS (?mod=napi) ===== */
     .napi-ert { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
     .napi-ert span { width: 100%; font-size: 0.95em; opacity: 0.8; }
@@ -881,10 +884,10 @@ let questionResults = [];
     const escapeHTML = (str) =>
       str.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-    // Build correct answer string
-    const correctAnswersText = question.correctAnswers
-      .map(idx => escapeHTML(question.options[idx]))
-      .join(', ');
+    // A helyes válaszok egymás alatt (egy sorban egy válasz)
+    const correctAnswersText = '<ul class="helyes-lista">' + question.correctAnswers
+      .map(idx => '<li>' + escapeHTML(question.options[idx]) + '</li>')
+      .join('') + '</ul>';
 
     if (status === 'correct') {
       feedbackEl.classList.add('correct');
@@ -893,11 +896,11 @@ let questionResults = [];
       feedbackEl.classList.add('partial');
       const percent = (fraction * 100).toFixed(0);
       feedbackEl.innerHTML = `Részben helyes (${percent}%).<br/>
-        Helyes válaszok: ${correctAnswersText}`;
+        Helyes válaszok:${correctAnswersText}`;
     } else {
       feedbackEl.classList.add('incorrect');
       feedbackEl.innerHTML = `Helytelen!<br/>
-        Helyes válaszok: ${correctAnswersText}`;
+        Helyes válaszok:${correctAnswersText}`;
     }
 
     // Hide check button, show next
@@ -1176,7 +1179,7 @@ scoreContainerEl.classList.remove('hidden');
       const d = document.createElement('div');
       d.className = 'napi-ert';
       d.innerHTML = '<span>Mennyire ment könnyen?</span>';
-      [[2, 'Nehéz'], [3, 'Jó'], [4, 'Könnyű']].forEach(([g, t]) => {
+      [[4, 'Könnyű'], [3, 'Jó'], [2, 'Nehéz']].forEach(([g, t]) => {
         const b = document.createElement('button');
         b.textContent = t;
         b.addEventListener('click', () => { postToParent({ type: 'quiz-ertekeles', id: q.id, ertek: g }); nextBtn.click(); });
