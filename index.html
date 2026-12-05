@@ -385,6 +385,10 @@
     .napi-forras b { display: block; margin-bottom: 4px; }
     .napi-forras button { margin-top: 10px; }
     .napi-tobb { margin-top: 16px; }
+    .napi-forras + .napi-forras { margin-top: 8px; }
+    /* kézzel írt magyarázat (a kérdésbankban, nem kötelező) */
+    .magyarazat { margin-top: 12px; padding: 12px 14px; border-left: 4px solid #2f6fd6; border-radius: 8px; background: rgba(47, 111, 214, 0.08); text-align: left; line-height: 1.5; }
+    .magyarazat b { display: block; margin-bottom: 4px; }
     body.napi .timer { display: none; }
   </style>
 </head>
@@ -443,6 +447,7 @@
     else if (/^\d+$/.test(DB || '') && parseInt(DB, 10) > 0) config.questionsToPick = parseInt(DB, 10);
 
     let questionPool = [];
+    let SZINONIMAK = '';   // a könyvbeli kereséshez (a kérdésszerkesztőben adható meg)
 
   /******************************************************
    * 2) GLOBAL STATE
@@ -632,6 +637,7 @@ let questionResults = [];
     }
 
     questionPool = await response.json();
+    { const sz = Array.isArray(questionPool) && questionPool.find(q => q && typeof q._szinonimak === 'string'); SZINONIMAK = sz ? sz._szinonimak : ''; }
     if (TOPICS.length) questionPool = questionPool.filter(q => TOPICS.includes(q.category));
     if (!questionPool.length) throw new Error('Nincs kérdés a megadott témakörben: ' + (TOPICS.join(', ') || '(összes)'));
     config.questionsToPick = Math.min(config.questionsToPick, questionPool.length);
@@ -901,6 +907,15 @@ let questionResults = [];
       feedbackEl.classList.add('incorrect');
       feedbackEl.innerHTML = `Helytelen!<br/>
         Helyes válaszok:${correctAnswersText}`;
+    }
+
+    if (status !== 'correct' && typeof question.magyarazat === 'string' && question.magyarazat.trim()) {
+      const m = document.createElement('div');
+      m.className = 'magyarazat';
+      const b = document.createElement('b'); b.textContent = 'Magyarázat';
+      const t = document.createElement('div'); t.innerHTML = escapeHTML(question.magyarazat.trim()).replace(/\n/g, '<br/>');
+      m.append(b, t);
+      feedbackEl.appendChild(m);
     }
 
     // Hide check button, show next
@@ -1188,22 +1203,27 @@ scoreContainerEl.classList.remove('hidden');
       feedbackEl.appendChild(d);
     } else if (status !== 'correct') {
       // hibás vagy részben helyes válasz: a könyv megkeresi a hozzá tartozó részt
-      const box = document.createElement('div');
-      box.className = 'napi-forras'; box.hidden = true;
-      feedbackEl.appendChild(box);
+      const hova = document.createElement('div');
+      feedbackEl.appendChild(hova);
       const kerdes = q.question, valaszok = q.correctAnswers.map(i => q.options[i]);
+      const jelolt = answeredChecked;
+      const rontott = [...q.correctAnswers.filter(i => !jelolt.includes(i)), ...jelolt.filter(i => !q.correctAnswers.includes(i))].map(i => q.options[i]).filter(x => typeof x === 'string');
       function onMsg(e) {
         if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-forras-v' || String(e.data.id) !== String(q.id)) return;
         window.removeEventListener('message', onMsg);
-        if (!e.data.van || !box.isConnected) return;
-        const b = document.createElement('b'); b.textContent = '📖 A könyvből – ' + e.data.cim;
-        const t = document.createElement('div'); t.textContent = '„' + e.data.reszlet + '”';
-        const g = document.createElement('button'); g.textContent = 'Ugrás a könyvbe';
-        g.addEventListener('click', () => postToParent({ type: 'quiz-ugras', id: q.id }));
-        box.append(b, t, g); box.hidden = false;
+        if (!e.data.van || !hova.isConnected) return;
+        const T = Array.isArray(e.data.talalatok) ? e.data.talalatok.slice(0, 2) : [{ cim: e.data.cim, reszlet: e.data.reszlet }];
+        T.forEach((x, n) => {
+          const box = document.createElement('div'); box.className = 'napi-forras';
+          const b = document.createElement('b'); b.textContent = '📖 A könyvből – ' + x.cim;
+          const t = document.createElement('div'); t.textContent = '„' + x.reszlet + '”';
+          const g = document.createElement('button'); g.textContent = 'Ugrás a könyvbe';
+          g.addEventListener('click', () => postToParent({ type: 'quiz-ugras', id: q.id, n: n }));
+          box.append(b, t, g); hova.appendChild(box);
+        });
       }
       window.addEventListener('message', onMsg);
-      postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok });
+      postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok, rontott: rontott, tema: q.category, forras: typeof q.forras === 'string' ? q.forras : '', szinonimak: SZINONIMAK });
     }
   }
   function napiVege() {
