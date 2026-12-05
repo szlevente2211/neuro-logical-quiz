@@ -1173,6 +1173,10 @@
 
   document.getElementById('szinonimak').addEventListener('input', e => { szinonimak = e.target.value; updateJSONOutput(); });
 
+  // a kérdésbank betöltődött: a várakozó kérések a könyvszerkesztőtől most kapnak választ
+  bankKesz = true; bankVar.splice(0).forEach(bankUzenet);
+  if (window.opener && location.hash === '#nk-forras') SZERK_O.forEach(o => { try { window.opener.postMessage({ type: 'nk-kesz' }, o); } catch (e) {} });
+
 });
 
 
@@ -1208,6 +1212,36 @@
     return uj;
   }
   // a kimenő questions.json: a rejtett mező csak az első kérdésen szerepel
+  /*
+   * ============================================================
+   * KAPCSOLAT A KÖNYVSZERKESZTŐVEL („Kérdések forrásai”)
+   * A szerkesztő új lapon nyitja meg ezt az oldalt, és üzenetben kéri el a kérdésbankot; a forrásjelölések után visszaküldi.
+   * Csak a könyvszerkesztő címéről fogad üzenetet, és csak oda küld. Az átvétel előtt rákérdez.
+   * ============================================================
+   */
+  const SZERK_O = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? ['http://localhost:8792'] : ['https://neuro-video.szlevente2211.workers.dev'];
+  let bankKesz = false; const bankVar = [], bankKezelt = new Set();
+  window.addEventListener('message', e => { if (!SZERK_O.includes(e.origin) || !e.data || typeof e.data.type !== 'string') return; if (!bankKesz) { bankVar.push(e); return; } bankUzenet(e); });
+  function bankUzenet(e) {
+    const d = e.data, valasz = m => { try { e.source.postMessage(m, e.origin); } catch (x) {} };
+    if (d.type === 'nk-bank-ker') { valasz({ type: 'nk-bank', kerdesek: kimenet() }); return; }
+    if (d.type !== 'nk-bank-uj') return;
+    // a szerkesztő addig ismétli a küldést, amíg választ nem kap: ugyanazt a küldést csak egyszer kezeljük
+    const azon = String(d.azon || ''); if (!azon || bankKezelt.has(azon)) return; bankKezelt.add(azon);
+    valasz({ type: 'nk-bank-var', azon });
+    const Q = d.kerdesek;
+    const jo = Array.isArray(Q) && Q.length && Q.every(q => q && typeof q === 'object' && (typeof q.id === 'number' || typeof q.id === 'string') && typeof q.question === 'string' && Array.isArray(q.options) && Array.isArray(q.correctAnswers));
+    if (!jo) { valasz({ type: 'nk-bank-nem', azon, ok: 'hibas' }); alert('A könyvszerkesztőtől hibás kérdésbank érkezett, nem vettem át.'); return; }
+    if (!confirm('A könyvszerkesztő visszaküldte a kérdésbankot (' + Q.length + ' kérdés, a forrásjelölésekkel és a magyarázatokkal).\n\nÁtveszed? A mostani lista lecserélődik; utána a szokott módon töltsd le vagy másold ki.')) { valasz({ type: 'nk-bank-nem', azon }); return; }
+    questionPool = Q.map(q => Object.assign({}, q));
+    const sz = questionPool.find(q => typeof q[REJTETT_SZIN] === 'string'); szinonimak = sz ? sz[REJTETT_SZIN] : szinonimak; document.getElementById('szinonimak').value = szinonimak;
+    idHatar = Math.max(idHatar || 0, legnagyobbId());
+    questionPool.forEach(q => { if (q.category && !Object.prototype.hasOwnProperty.call(categories, q.category)) categories[q.category] = q.category.replace(/_/g, ' '); });
+    saveCategoryNames(); populateCategorySelectors(); clearForm(); updateDisplay(); updateJSONOutput();
+    showStatus('jsonStatus', 'Átvéve a könyvszerkesztőből: ' + Q.length + ' kérdés. Töltsd le vagy másold ki, és töltsd fel a GitHubra.', 'success');
+    valasz({ type: 'nk-bank-ok', azon });
+  }
+
   function kimenet() {
     const m = legnagyobbId();
     return questionPool.map((q, i) => {
@@ -1335,7 +1369,14 @@ function addQuestion() {
   const forras = document.getElementById("forras").value.replace(/\s+/g, " ").trim();
   const magyarazat = document.getElementById("magyarazat").value.trim();
   // a nem kötelező mezők: üresen nem kerülnek a kérdésbe
-  const kiegeszit = q => { if (forras) q.forras = forras; else delete q.forras; if (magyarazat) q.magyarazat = magyarazat; else delete q.magyarazat; return q; };
+  const kiegeszit = (q, regiOpt) => { if (forras) q.forras = forras; else delete q.forras; if (magyarazat) q.magyarazat = magyarazat; else delete q.magyarazat;
+    // a könyvszerkesztőben rögzített források válaszszövegenként vannak: amelyik válasz szövege megváltozott, annak a forrása törlődik
+    let ujra = false;
+    if (q.forrasok && typeof q.forrasok === 'object') { const van = new Set(q.options.map(String)); Object.keys(q.forrasok).forEach(k => { if (!van.has(k)) { delete q.forrasok[k]; ujra = true; } }); if (!Object.keys(q.forrasok).length) delete q.forrasok; }
+    if (Array.isArray(regiOpt)) { const regi = new Set(regiOpt.map(String)); if (q.options.some(o => !regi.has(String(o)))) ujra = true; }
+    if (ujra && q.forrasKesz) { delete q.forrasKesz; forrasUjra = true; }
+    return q; };
+  let forrasUjra = false;
 
   const rows =
     document.querySelectorAll(".option-row");
@@ -1436,6 +1477,7 @@ function addQuestion() {
 
     if (questionIndex !== -1) {
 
+      const regiOpt = questionPool[questionIndex].options;
       questionPool[questionIndex] = kiegeszit({
 
         ...questionPool[questionIndex],
@@ -1450,7 +1492,7 @@ function addQuestion() {
 
         type: type
 
-      });
+      }, regiOpt);
 
     }
 
@@ -1462,7 +1504,7 @@ function addQuestion() {
 
     showStatus(
       "formStatus",
-      "A kérdés módosításai sikeresen mentve.",
+      forrasUjra ? "Mentve. A válaszok szövege változott: a kérdés forrásait a könyvszerkesztő „Kérdések forrásai” ablakában újra át kell nézni." : "A kérdés módosításai sikeresen mentve.",
       "success"
     );
 
@@ -1890,7 +1932,7 @@ function clearForm() {
                 q.type === "single"
                   ? "Egy helyes válasz"
                   : "Több helyes válasz"
-              }${q.forras ? " · 📖 kézi forrás" : ""}${q.magyarazat ? " · 💬 magyarázat" : ""}
+              }${q.forras ? " · 📖 kézi forrás" : ""}${q.forrasKesz ? " · ✓ források átnézve" : q.forrasok ? " · 📌 források részben átnézve" : ""}${q.magyarazat ? " · 💬 magyarázat" : ""}
             </div>
 
             <div class="question-text">
