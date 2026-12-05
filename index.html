@@ -407,6 +407,10 @@
     .magyarazat { margin-top: 12px; padding: 12px 14px; border-left: 4px solid #2f6fd6; border-radius: 8px; background: rgba(47, 111, 214, 0.08); text-align: left; line-height: 1.5; }
     .magyarazat b { display: block; margin-bottom: 4px; }
     body.napi .timer { display: none; }
+    .napi-mod { display: none; }
+    body.napi .napi-mod { display: block; font-weight: 700; color: var(--header-count); }
+    body.napi .napi-mod.szabad { color: #2f7d4f; }
+    .napi-maradt { margin: 6px 0 0; }
   </style>
 </head>
 <body>
@@ -416,6 +420,7 @@
     <div class="quiz-layout" id="quiz-layout">
       <div class="top-row">
         <div class="timer" id="timer">00:00</div>
+        <div class="napi-mod" id="napi-mod"></div>
         <div>Hátralevő kérdések: <span id="questions-remaining"></span></div>
       </div>
 
@@ -1175,7 +1180,7 @@ scoreContainerEl.classList.remove('hidden');
   function napiUjMa(a, ujDb) { return a.vizsga ? Math.max(0, napiKvota(a, ujDb) - (a.ujMa || 0)) : (a.uj || 0); }
   function napiUjDb(a) {
     const ism = new Set((a.ism || []).map(String)), temak = (a.temak || []).map(String);
-    return originalPool.filter(q => !ism.has(String(q.id)) && (temak.includes('mind') || temak.includes(q.category))).length;
+    return originalPool.filter(q => !ism.has(String(q.id)) && (!!a.vizsga || temak.includes('mind') || temak.includes(q.category))).length;
   }
   // van-e még ma rendes kör (esedékes kérdés vagy új a mai keretből)
   function napiVanMeg(a) { return !!a && !a.nincs && ((a.due || []).length > 0 || Math.min(napiUjMa(a, napiUjDb(a)), napiUjDb(a)) > 0); }
@@ -1187,12 +1192,18 @@ scoreContainerEl.classList.remove('hidden');
     if (!napiA || napiA.nincs) return;
     const d = document.createElement('div'); d.className = 'napi-vizsga';
     const gomb = (t, f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.addEventListener('click', f); return b; };
-    const kuld = n => { napiA.vizsga = n; postToParent({ type: 'quiz-vizsga', nap: n }); rajz(); };
+    const kuld = n => {
+      napiA.vizsga = n; postToParent({ type: 'quiz-vizsga', nap: n }); rajz();
+      // a vizsgadátumtól mára új kérdések jöhetnek: a gomb és a szöveg ehhez igazodik
+      const tb = document.querySelector('.napi-tobb'), m = document.querySelector('.napi-maradt'), meg = napiVanMeg(napiA);
+      if (tb) tb.textContent = meg ? 'Következő kör' : 'Szabad gyakorlás';
+      if (m && meg) m.textContent = '📅 A vizsgadátum miatt mára még jönnek új kérdések. A következő kör ezekből jön.';
+    };
     function rajz() {
       d.replaceChildren();
       const s = document.createElement('span'), v = napiA.vizsga;
-      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + '). Ma ' + napiKvota(napiA, napiUjDb(napiA)) + ' új kérdés jön a megnyitott leckékből, hogy addigra mindegyik sorra kerüljön.'; }
-      else s.textContent = '🎯 Ha megadod a vizsgád dátumát, az új kérdések úgy jönnek, hogy addigra mindegyik sorra kerüljön.';
+      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + '). Ma ' + napiKvota(napiA, napiUjDb(napiA)) + ' új kérdés jön a könyv összes leckéjéből (a még meg nem nyitottakból is), hogy addigra mindegyik sorra kerüljön.'; }
+      else s.textContent = '🎯 Ha megadod a vizsgád dátumát, a könyv összes leckéjéből jönnek új kérdések, elosztva úgy, hogy addigra mindegyik sorra kerüljön. Enélkül csak a már megnyitott leckékből.';
       d.append(s, gomb(v ? 'Módosítás' : 'Vizsgadátum megadása', szerk));
     }
     function szerk() {
@@ -1210,12 +1221,14 @@ scoreContainerEl.classList.remove('hidden');
     }
     rajz(); hova.appendChild(d);
   }
-  let napiMaRossz = new Set();   // a pluszkörben a ma már rontott kérdések (ezeknél nincs Nehéz/Jó/Könnyű: ma már az első válasz számított)
+  let napiMaRossz = new Set();
+  let napiSzabad = false;   // az aktuális kör szabad gyakorlás (mára már nincs esedékes és új)
+  function napiModJel() { const m = document.getElementById('napi-mod'); if (!m) return; m.textContent = napiSzabad ? '🏋 Szabad gyakorlás' : '📅 Mai ismétlés'; m.classList.toggle('szabad', napiSzabad); try { sessionStorage.setItem('neurokviz_napi_mod', napiSzabad ? '1' : ''); } catch (e) {} }   // a pluszkörben a ma már rontott kérdések (ezeknél nincs Nehéz/Jó/Könnyű: ma már az első válasz számított)
   function napiLista(a, tobb) {
     const byId = new Map(originalPool.filter(q => q.id !== undefined && q.id !== null).map(q => [String(q.id), q]));
     const ism = new Set((a.ism || []).map(String));
     const temak = (a.temak || []).map(String);
-    const temaOk = q => temak.includes('mind') || temak.includes(q.category);
+    const temaOk = q => !!a.vizsga || temak.includes('mind') || temak.includes(q.category);   // vizsgamódban a könyv összes leckéjéből
     const ujak = keverd(originalPool.filter(q => !ism.has(String(q.id)) && temaOk(q)));
     // egy kör NAPI_MAX helyes: ha a kör közben hibázik, az utolsó hely helyére az első rontott kérdés ismétlése kerül
     const N = NAPI_MAX;
@@ -1227,7 +1240,7 @@ scoreContainerEl.classList.remove('hidden');
     if (!tobb || due.length || U) {
       // rendes kör (a „Még egy kör” is, amíg van esedékes vagy a mai keretből új): esedékesek és újak arányosan,
       // újból legalább 1, ha van; az újak a végén (ha az 5. helyre ismétlés kerül, az új holnapra marad)
-      napiMaRossz = new Set();
+      napiMaRossz = new Set(); napiSzabad = false;
       let nUj = U ? Math.min(U, Math.max(1, Math.round(N * U / (due.length + U)))) : 0;
       const nDue = Math.min(due.length, N - nUj);
       nUj = Math.min(U, N - nDue);
@@ -1235,7 +1248,7 @@ scoreContainerEl.classList.remove('hidden');
       if (L.length === N - 1) tolt(L, gyenge, N);
     } else {
       // pluszkör: legfeljebb 2 ma rontott, 1 új, a többi a legbizonytalanabb régi; ami hiányzik, újjal, végül véletlennel töltjük
-      napiMaRossz = new Set((a.maRossz || []).map(String));
+      napiMaRossz = new Set((a.maRossz || []).map(String)); napiSzabad = true;
       L = ids(a.maRossz).slice(0, 2);
       tolt(L, ujak, L.length + 1);
       tolt(L, gyenge, N);
@@ -1260,7 +1273,7 @@ scoreContainerEl.classList.remove('hidden');
   }
   function napiTobbGomb(hova, felirat) {
     const b = document.createElement('button');
-    b.className = 'napi-tobb'; b.textContent = felirat || 'Még egy kör';
+    b.className = 'napi-tobb'; b.textContent = felirat || 'Szabad gyakorlás';
     b.addEventListener('click', () => { b.disabled = true; napiInditas(true); });
     hova.appendChild(b);
   }
@@ -1274,19 +1287,20 @@ scoreContainerEl.classList.remove('hidden');
     if (!L.length) {
       // nincs esedékes kérdés: az ábrafeladatok ettől még jöhetnek
       const ab = await napiAbra();
-      if (ab && ab.ossz) { napiUzenet('Mára minden ismétlés kész.', 'Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' helyes. Holnap újabb esedékes feladatok jönnek. Ha van kedved, gyakorolhatsz még.', true); requestScroll('top'); return; }
+      if (ab && ab.ossz) { napiUzenet('Mára minden ismétlés kész.', 'Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' helyes. Holnap újabb esedékes feladatok jönnek. Ha van kedved, szabadon gyakorolhatsz még (nem kötelező).', true); requestScroll('top'); return; }
       if (!(a.ism || []).length && !(a.temak || []).length && !(a.abra && (a.abra.ism || []).length)) napiUzenet('Még nincs ismételnivaló.', 'Nyiss meg egy leckét, és oldd meg a végén a kvízt: a kérdései innentől itt ismétlődnek, a megfelelő időközönként.', true);
-      else napiUzenet('Mára minden ismétlés kész.', 'Holnap újabb esedékes kérdések jönnek. Ha van kedved, gyakorolhatsz még.', true);
+      else napiUzenet('Mára minden ismétlés kész.', 'Holnap újabb esedékes kérdések jönnek. Ha van kedved, szabadon gyakorolhatsz még (nem kötelező).', true);
       requestScroll('top');
       return;
     }
     scoreContainerEl.querySelector('h2').textContent = 'Végső eredményed:';
+    napiModJel();
     initQuiz(null, L);
     requestScroll('top');
   }
   async function napiIndul() {
     const saved = loadProgress(await getSavedRaw());
-    if (saved) initQuiz(saved); else napiInditas(false);
+    if (saved) { try { napiSzabad = sessionStorage.getItem('neurokviz_napi_mod') === '1'; } catch (e) {} napiModJel(); initQuiz(saved); } else napiInditas(false);
   }
   function napiVisszajelzes(status, q) {
     const ism = selectedQuestions.indexOf(q) < currentIndex;
@@ -1361,12 +1375,19 @@ scoreContainerEl.classList.remove('hidden');
     const R = questionResults.filter(r => !r.ism);
     const finalScore = R.length ? R.reduce((s, r) => s + r.fraction, 0) / R.length * 100 : 0;
     const a2 = await napiKer(false); if (a2 && !a2.nincs) napiA = a2;
-    const meg = napiVanMeg(a2);
-    scoreContainerEl.querySelector('h2').textContent = meg ? 'Kész ez a kör!' : 'A mai ismétlés kész!';
+    const meg = napiVanMeg(a2), fb = document.getElementById('final-feedback');
+    scoreContainerEl.querySelector('h2').textContent = meg ? 'Kész ez a kör!' : napiSzabad ? 'Kész a gyakorlás!' : 'A mai ismétlés kész! ✓';
     scorePercentEl.textContent = finalScore.toFixed(0) + '%';
     renderFinalFeedback(finalScore);
-    napiAbraSor(ab, document.getElementById('final-feedback'));
-    napiTobbGomb(document.getElementById('final-feedback'), meg ? 'Következő kör' : 'Még egy kör');
+    napiAbraSor(ab, fb);
+    const p = document.createElement('p'); p.className = 'napi-maradt';
+    if (meg) {
+      const d = (a2.due || []).length, u = Math.min(napiUjMa(a2, napiUjDb(a2)), napiUjDb(a2)), r = [];
+      if (d) r.push((d >= 40 ? '40+' : d) + ' esedékes'); if (u) r.push(u + ' új');
+      p.textContent = '📅 Mára még hátravan: ' + r.join(' és ') + ' kérdés. A következő kör ezekből jön.';
+    } else p.textContent = '✓ Mára nincs több esedékes kérdés. Innentől szabad gyakorlás jön, nem kötelező: a ma rontott, egy új és a legbizonytalanabb kérdések.';
+    fb.appendChild(p);
+    napiTobbGomb(fb, meg ? 'Következő kör' : 'Szabad gyakorlás');
     napiVizsgaSor(document.getElementById('final-feedback'));
     scoreContainerEl.classList.remove('hidden');
   }
