@@ -397,6 +397,10 @@
     .napi-forras button { margin-top: 10px; }
     .napi-tobb { margin-top: 16px; }
     .napi-forras + .napi-forras { margin-top: 8px; }
+    .konyv-hely:empty { display: none; }
+    .napi-forras .hely-link { display: inline; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: #1f56b8; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; box-shadow: none; }
+    .napi-forras .hely-link:hover { color: #c4961f; }
+    .napi-forras b, .magyarazat b { font-weight: 700; }
     .napi-abra-ered { font-weight: 700; }
     .napi-vizsga { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,.12); font-size: .95em; }
     .napi-vizsga span { flex: 1 1 100%; }
@@ -974,13 +978,21 @@ let questionResults = [];
       feedbackEl.innerHTML = `Helytelen!`;
     }
 
-    if (status !== 'correct' && typeof question.magyarazat === 'string' && question.magyarazat.trim()) {
-      const m = document.createElement('div');
-      m.className = 'magyarazat';
-      const b = document.createElement('b'); b.textContent = 'Magyarázat';
-      const t = document.createElement('div'); t.innerHTML = escapeHTML(question.magyarazat.trim()).replace(/\n/g, '<br/>');
-      m.append(b, t);
-      feedbackEl.appendChild(m);
+    if (status !== 'correct') {
+      // 1. a válasz helye a könyvben (a könyv keresi meg; beágyazva) – ez mindig van, ha a könyv talál helyet
+      const hova = document.createElement('div'); hova.className = 'konyv-hely';
+      feedbackEl.appendChild(hova);
+      // 2. a szerkesztőben megadott magyarázatok: a kérdéshez általános, és az elrontott válaszokhoz külön-külön
+      const doboz = (cim, szoveg) => {
+        const m = document.createElement('div'); m.className = 'magyarazat';
+        const b = document.createElement('b'); b.textContent = cim;
+        const t = document.createElement('div'); t.innerHTML = escapeHTML(szoveg.trim()).replace(/\n/g, '<br/>');
+        m.append(b, t); feedbackEl.appendChild(m);
+      };
+      if (typeof question.magyarazat === 'string' && question.magyarazat.trim()) doboz('Magyarázat', question.magyarazat);
+      const MV = question.magyarazatok && typeof question.magyarazatok === 'object' && !Array.isArray(question.magyarazatok) ? question.magyarazatok : null;
+      if (MV) rontottValaszok(question).forEach(v => { const x = MV[v]; if (typeof x === 'string' && x.trim()) doboz('💬 „' + v + '”', x); });
+      konyvHely(question, hova);
     }
 
     // Hide check button, show next
@@ -1388,33 +1400,50 @@ scoreContainerEl.classList.remove('hidden');
         d.appendChild(b);
       });
       feedbackEl.appendChild(d);
-    } else if (status !== 'correct') {
-      // hibás vagy részben helyes válasz: a könyv megkeresi a hozzá tartozó részt
-      const hova = document.createElement('div');
-      feedbackEl.appendChild(hova);
-      const kerdes = q.question, valaszok = q.correctAnswers.map(i => q.options[i]);
-      const jelolt = answeredChecked;
-      const rontott = [...q.correctAnswers.filter(i => !jelolt.includes(i)), ...jelolt.filter(i => !q.correctAnswers.includes(i))].map(i => q.options[i]).filter(x => typeof x === 'string');
-      function onMsg(e) {
-        if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-forras-v' || String(e.data.id) !== String(q.id)) return;
-        window.removeEventListener('message', onMsg);
-        if (!e.data.van || !hova.isConnected) return;
-        // egy doboz lapcsoportonként: ha minden részlet ugyanazon a lapon van, egy gomb van
-        const T = Array.isArray(e.data.talalatok) ? e.data.talalatok.slice(0, 5) : [{ cim: e.data.cim, reszlet: e.data.reszlet }];
-        T.forEach((x, n) => {
-          const box = document.createElement('div'); box.className = 'napi-forras';
-          const b = document.createElement('b'); b.textContent = '📖 A válasz itt található: ' + x.cim;
-          box.appendChild(b);
-          (Array.isArray(x.reszletek) ? x.reszletek : [x.reszlet]).forEach(r => { const t = document.createElement('div'); t.className = 'napi-reszlet'; t.textContent = '„' + r + '”'; box.appendChild(t); });
-          const g = document.createElement('button'); g.textContent = 'Ugrás a könyvbe';
-          g.addEventListener('click', () => postToParent({ type: 'quiz-ugras', id: q.id, n: n }));
-          box.appendChild(g); hova.appendChild(box);
-        });
-        illeszt();
-      }
-      window.addEventListener('message', onMsg);
-      postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok, rontott: rontott, tema: q.category, forras: typeof q.forras === 'string' ? q.forras : '', forrasok: q.forrasok && typeof q.forrasok === 'object' && !Array.isArray(q.forrasok) ? q.forrasok : null, szinonimak: SZINONIMAK });
     }
+  }
+  // az elrontott válaszok szövege: a ki nem jelölt helyesek és a bejelölt helytelenek
+  function rontottValaszok(q) {
+    const jelolt = answeredChecked;
+    return [...q.correctAnswers.filter(i => !jelolt.includes(i)), ...jelolt.filter(i => !q.correctAnswers.includes(i))].map(i => q.options[i]).filter(x => typeof x === 'string');
+  }
+  // hibás vagy részben helyes válasz: a könyv megkeresi, hol van a válasz (lecke, oldal), és odaugorhat.
+  // A részlet szövegét a könyv csak a szerkesztőben átnézett (rögzített) válaszoknál küldi; enélkül csak a hely látszik.
+  function konyvHely(q, hova) {
+    if (window.parent === window) return;
+    const kerdes = q.question, valaszok = q.correctAnswers.map(i => q.options[i]), rontott = rontottValaszok(q);
+    function onMsg(e) {
+      if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-forras-v' || String(e.data.id) !== String(q.id)) return;
+      window.removeEventListener('message', onMsg);
+      if (!e.data.van || !hova.isConnected) return;
+      // egy doboz, egy sor: „A válasz itt található: Retina · 14. oldal és Látópálya · 17. oldal” (azonos leckénél: „Kérgi feldolgozás · 15. és 14. oldal”);
+      // több hely esetén mindegyik hely aláhúzott hivatkozás (oda ugrik), alatta egyetlen „Ugrás a könyvbe” (az első helyre)
+      const T = (Array.isArray(e.data.talalatok) ? e.data.talalatok.slice(0, 5) : [{ cim: e.data.cim, reszletek: [] }]).map((x, n) => Object.assign({ n }, x));
+      const box = document.createElement('div'); box.className = 'napi-forras';
+      const b = document.createElement('b'); b.append('📖 A válasz itt található: ');
+      const ugras = n => postToParent({ type: 'quiz-ugras', id: q.id, n: n });
+      const link = (szoveg, n) => { const a = document.createElement('button'); a.type = 'button'; a.className = 'hely-link'; a.textContent = szoveg; a.addEventListener('click', () => ugras(n)); return a; };
+      const tobb = T.length > 1, reszek = [];
+      if (T.every(x => x.lecke && x.oldal)) {
+        const L = []; T.forEach(x => { let g = L.find(y => y.lecke === x.lecke); if (!g) L.push(g = { lecke: x.lecke, T: [] }); g.T.push(x); });
+        L.forEach(g => {
+          const r = document.createElement('span');
+          if (!tobb) r.append(g.lecke + ' · ' + g.T[0].oldal + '. oldal');
+          else if (g.T.length === 1) r.append(link(g.lecke + ' · ' + g.T[0].oldal + '. oldal', g.T[0].n));
+          else { r.append(g.lecke + ' · '); g.T.forEach((x, i) => { if (i) r.append(i === g.T.length - 1 ? ' és ' : ', '); r.append(link(x.oldal + '. oldal', x.n)); }); }
+          reszek.push(r);
+        });
+      } else T.forEach(x => reszek.push(tobb ? link(x.cim, x.n) : document.createTextNode(x.cim)));
+      reszek.forEach((r, i) => { if (i) b.append(i === reszek.length - 1 ? ' és ' : ', '); b.append(r); });
+      box.appendChild(b);
+      T.forEach(x => (Array.isArray(x.reszletek) ? x.reszletek : []).forEach(r => { const t = document.createElement('div'); t.className = 'napi-reszlet'; t.textContent = '„' + r + '”'; box.appendChild(t); }));
+      const g = document.createElement('button'); g.textContent = 'Ugrás a könyvbe';
+      g.addEventListener('click', () => ugras(0));
+      box.appendChild(g); hova.appendChild(box);
+      illeszt();
+    }
+    window.addEventListener('message', onMsg);
+    postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok, rontott: rontott, tema: q.category, forras: typeof q.forras === 'string' ? q.forras : '', forrasok: q.forrasok && typeof q.forrasok === 'object' && !Array.isArray(q.forrasok) ? q.forrasok : null, szinonimak: SZINONIMAK });
   }
   // a kérdések után a könyv ábrafeladatokat adhat (legfeljebb 3); amíg tartanak, a könyv a kvíz helyén mutatja őket.
   // Visszaad: {jo, ossz} vagy null (nincs ábrafeladat, vagy régi a könyv)
