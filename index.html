@@ -878,7 +878,14 @@ let questionResults = [];
       fraction: fraction,
       ism: ism
     });
-    if (NAPI && !ism && fraction < 1 && !visszaallitas && selectedQuestions.length < NAPI_MAX) selectedQuestions.push(q);
+    // napi ismétlés: az első rontott kérdés egyszer visszajön, az utolsó (5.) hely helyére, így a kör sosem nő
+    if (NAPI && !ism && fraction < 1 && !visszaallitas) {
+      const S = selectedQuestions;
+      if (new Set(S).size === S.length) {
+        if (S.length < NAPI_MAX) S.push(q);
+        else if (currentIndex < S.length - 1) S[S.length - 1] = q;
+      }
+    }
 
     // A bejelölt válaszok azonnal mentésre kerülnek (frissítés után is megmaradnak)
     saveProgress();
@@ -1154,22 +1161,33 @@ scoreContainerEl.classList.remove('hidden');
     });
   }
   const NAPI_MAX = 5;
+  let napiMaRossz = new Set();   // a pluszkörben a ma már rontott kérdések (ezeknél nincs Nehéz/Jó/Könnyű: ma már az első válasz számított)
   function napiLista(a, tobb) {
     const byId = new Map(originalPool.filter(q => q.id !== undefined && q.id !== null).map(q => [String(q.id), q]));
     const ism = new Set((a.ism || []).map(String));
     const temak = (a.temak || []).map(String);
     const temaOk = q => temak.includes('mind') || temak.includes(q.category);
     const ujak = keverd(originalPool.filter(q => !ism.has(String(q.id)) && temaOk(q)));
-    // egy körben legfeljebb NAPI_MAX kérdés: NAPI_MAX - 1 különböző + az első rontott egyszeri ismétlése
-    const N = NAPI_MAX - 1;
+    // egy kör NAPI_MAX helyes: ha a kör közben hibázik, az utolsó hely helyére az első rontott kérdés ismétlése kerül
+    const N = NAPI_MAX;
+    const ids = x => (x || []).map(k => byId.get(String(k))).filter(Boolean);
+    const gyenge = ids(a.gyenge);
+    const tolt = (L, honnan, db) => { for (const q of honnan) { if (L.length >= db) break; if (!L.includes(q)) L.push(q); } return L; };
     let L;
     if (!tobb) {
-      L = (a.due || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, N);
+      napiMaRossz = new Set();
+      // előbb az esedékesek, majd a napi kereten belül újak; ha csak az 5. hely üres, egy gyenge kérdés tölti ki
+      L = ids(a.due).slice(0, N);
       if (L.length < N) L = L.concat(ujak.slice(0, Math.min(a.uj || 0, N - L.length)));
+      if (L.length === N - 1) tolt(L, gyenge, N);
     } else {
-      L = (a.gyenge || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, N);
-      if (L.length < N) L = L.concat(ujak.slice(0, N - L.length));
-      if (L.length < N) L = L.concat(keverd(originalPool.filter(q => !L.includes(q))).slice(0, N - L.length));
+      // pluszkör: legfeljebb 2 ma rontott, 1 új, a többi a legbizonytalanabb régi; ami hiányzik, újjal, végül véletlennel töltjük
+      napiMaRossz = new Set((a.maRossz || []).map(String));
+      L = ids(a.maRossz).slice(0, 2);
+      tolt(L, ujak, L.length + 1);
+      tolt(L, gyenge, N);
+      tolt(L, ujak, N);
+      tolt(L, keverd(originalPool), N);
     }
     return L;
   }
@@ -1217,8 +1235,8 @@ scoreContainerEl.classList.remove('hidden');
   }
   function napiVisszajelzes(status, q) {
     const ism = selectedQuestions.indexOf(q) < currentIndex;
-    if (status === 'correct' && !ism) {
-      // csak helyes válasz után: mennyire volt nehéz (ettől függ, mikor jön újra)
+    if (status === 'correct' && !ism && !napiMaRossz.has(String(q.id))) {
+      // csak helyes válasz után (és nem a pluszkör ma már rontott kérdésénél): mennyire volt nehéz (ettől függ, mikor jön újra)
       nextBtn.classList.add('hidden');
       const d = document.createElement('div');
       d.className = 'napi-ert';
