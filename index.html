@@ -580,6 +580,13 @@ let questionResults = [];
       }
       function onMsg(e) {
         if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-state') return;
+        // ha a könyv tárolója működik, de nincs benne mentés (pl. törölték a hallgató adatait), a kvíz saját régi mentése sem jön vissza
+        if (e.data.tarolo && typeof e.data.state !== 'string') {
+          try { localStorage.removeItem(STORAGE_KEY); } catch (x) {}
+          try { sessionStorage.removeItem(STORAGE_KEY); } catch (x) {}
+          try { if (String(window.name).indexOf(NAME_PREFIX) === 0) window.name = ''; } catch (x) {}
+          finish(null); return;
+        }
         finish(typeof e.data.state === 'string' ? e.data.state : local);
       }
       window.addEventListener('message', onMsg);
@@ -1354,7 +1361,7 @@ scoreContainerEl.classList.remove('hidden');
       function onMsg(e) {
         if (e.source !== window.parent || !e.data) return;
         const d = e.data;
-        if (d.type === 'quiz-napi-abra-v') { van = !!d.van; if (!d.van) { window.removeEventListener('message', onMsg); resolve(null); } }
+        if (d.type === 'quiz-napi-abra-v') { van = !!d.van; if (!d.van) { window.removeEventListener('message', onMsg); resolve(d.ok === 'nincs' ? { jo: 0, ossz: 0, nincs: true } : null); } }
         else if (d.type === 'quiz-napi-abra-kesz') { window.removeEventListener('message', onMsg); resolve({ jo: Math.max(0, d.jo | 0), ossz: Math.max(0, d.ossz | 0) }); }
       }
       window.addEventListener('message', onMsg);
@@ -1363,6 +1370,11 @@ scoreContainerEl.classList.remove('hidden');
     });
   }
   function napiAbraSor(ab, hova) {
+    if (ab && ab.nincs) {
+      const p = document.createElement('p'); p.className = 'napi-maradt';
+      p.textContent = '🖼 Ábrafeladat akkor jön, ha megnyitsz egy ábrát tartalmazó leckét.';
+      hova.appendChild(p); return;
+    }
     if (!ab || !ab.ossz) return;
     const p = document.createElement('p'); p.className = 'napi-abra-ered';
     p.textContent = 'Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' helyes.';
