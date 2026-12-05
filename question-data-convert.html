@@ -522,6 +522,34 @@
     </div>
 
 
+    <div class="field">
+
+      <label for="forras">Könyvbeli forrás (nem kötelező)</label>
+
+      <input type="text" id="forras" placeholder="pl. stratum granulosum externum" />
+
+      <div class="hint">
+        Csak akkor kell, ha a napi ismétlés hibás válasz után rossz részt mutat a könyvből.
+        Írj be egy kifejezést úgy, ahogy a könyvben szerepel: ezt a részt mutatja meg, és oda ugrik.
+        Üresen a könyv magától keresi meg.
+      </div>
+
+    </div>
+
+
+    <div class="field">
+
+      <label for="magyarazat">Magyarázat (nem kötelező)</label>
+
+      <textarea id="magyarazat" placeholder="Rövid magyarázat a helyes válaszhoz…" style="min-height: 80px;"></textarea>
+
+      <div class="hint">
+        Hibás vagy részben helyes válasz után jelenik meg, a lecke végi kvízben és a napi ismétlésben is.
+      </div>
+
+    </div>
+
+
     <div class="button-row">
 
       <button
@@ -686,6 +714,28 @@
       <div id="jsonStatus" class="status"></div>
 
     </div>
+
+  </div>
+
+
+
+  <!-- ========================================================= -->
+  <!-- SZINONIMÁK -->
+  <!-- ========================================================= -->
+
+  <div class="card">
+
+    <h2>Szinonimák a könyvbeli kereséshez</h2>
+
+    <p class="hint" style="margin-top: 0;">
+      A napi ismétlés hibás válasz után megkeresi a könyvben a hozzá tartozó részt.
+      Ha a kérdés más szót használ, mint a könyv (pl. fotoreceptor ↔ csapok és pálcikák), itt összepárosíthatod őket.
+      Soronként egy csoport, egyenlőségjellel és vesszővel: <strong>fotoreceptor = csap, pálcika</strong>.
+      A szinonimák csak kiegészítik a keresést (fél súllyal számítanak), az eredeti szavak döntenek.
+      A questions.json-ba kerülnek, ezért módosítás után töltsd le újra.
+    </p>
+
+    <textarea id="szinonimak" placeholder="fotoreceptor = csap, pálcika&#10;ganglionsejt = dúcsejt" style="min-height: 110px;"></textarea>
 
   </div>
 
@@ -1081,6 +1131,7 @@
 
       // a betöltött legnagyobb azonosító megjegyzése, és az ismétlődő azonosítók jelzése
       idHatar = legnagyobbId();
+      { const sz = questionPool.find(q => typeof q[REJTETT_SZIN] === 'string'); szinonimak = sz ? sz[REJTETT_SZIN] : ''; document.getElementById('szinonimak').value = szinonimak; }
       try { localStorage.setItem(ID_KULCS, String(idHatar)); } catch (e) {}
       const lat = {}, dupla = [];
       questionPool.forEach(q => { const k = String(q.id); if (lat[k]) dupla.push(k); lat[k] = 1; });
@@ -1120,6 +1171,8 @@
 
   updateDisplay();
 
+  document.getElementById('szinonimak').addEventListener('input', e => { szinonimak = e.target.value; updateJSONOutput(); });
+
 });
 
 
@@ -1135,7 +1188,8 @@
   // A valaha kiadott legnagyobb azonosítót maga a questions.json őrzi (az első kérdés
   // rejtett „_legnagyobbId” mezőjében; a kvíz ezt nem használja), így bármelyik gépen
   // szerkesztesz, ugyanonnan folytatódik. Tartaléknak a böngésző is megjegyzi.
-  const ID_KULCS = 'nk-kerdes-legnagyobb-id', REJTETT_ID = '_legnagyobbId';
+  const ID_KULCS = 'nk-kerdes-legnagyobb-id', REJTETT_ID = '_legnagyobbId', REJTETT_SZIN = '_szinonimak';
+  let szinonimak = '';   // a könyvbeli kereséshez; az első kérdés rejtett mezőjében tárolva
   let idHatar = 0;   // a fájlból betöltött és az azóta kiadott legnagyobb azonosító
   function legnagyobbId() {
     let m = idHatar;
@@ -1159,7 +1213,9 @@
     return questionPool.map((q, i) => {
       const o = Object.assign({}, q);
       delete o[REJTETT_ID];
+      delete o[REJTETT_SZIN];
       if (i === 0 && m > 0) o[REJTETT_ID] = m;
+      if (i === 0 && szinonimak.trim()) o[REJTETT_SZIN] = szinonimak.trim();
       return o;
     });
   }
@@ -1276,6 +1332,11 @@ function addQuestion() {
 
   const type = getQuestionType();
 
+  const forras = document.getElementById("forras").value.replace(/\s+/g, " ").trim();
+  const magyarazat = document.getElementById("magyarazat").value.trim();
+  // a nem kötelező mezők: üresen nem kerülnek a kérdésbe
+  const kiegeszit = q => { if (forras) q.forras = forras; else delete q.forras; if (magyarazat) q.magyarazat = magyarazat; else delete q.magyarazat; return q; };
+
   const rows =
     document.querySelectorAll(".option-row");
 
@@ -1375,7 +1436,7 @@ function addQuestion() {
 
     if (questionIndex !== -1) {
 
-      questionPool[questionIndex] = {
+      questionPool[questionIndex] = kiegeszit({
 
         ...questionPool[questionIndex],
 
@@ -1389,7 +1450,7 @@ function addQuestion() {
 
         type: type
 
-      };
+      });
 
     }
 
@@ -1413,7 +1474,7 @@ function addQuestion() {
    * ÚJ KÉRDÉS
    */
 
-  const newQuestion = {
+  const newQuestion = kiegeszit({
 
     id: generateId(),
 
@@ -1427,7 +1488,7 @@ function addQuestion() {
 
     type: type
 
-  };
+  });
 
 
   questionPool.push(newQuestion);
@@ -1458,6 +1519,8 @@ function clearForm() {
   editingQuestionId = null;
 
   document.getElementById("question").value = "";
+  document.getElementById("forras").value = "";
+  document.getElementById("magyarazat").value = "";
 
   const container =
     document.getElementById("optionsContainer");
@@ -1537,6 +1600,9 @@ function clearForm() {
 
   document.getElementById("question").value =
     question.question;
+
+  document.getElementById("forras").value = question.forras || "";
+  document.getElementById("magyarazat").value = question.magyarazat || "";
 
 
   /*
@@ -1824,7 +1890,7 @@ function clearForm() {
                 q.type === "single"
                   ? "Egy helyes válasz"
                   : "Több helyes válasz"
-              }
+              }${q.forras ? " · 📖 kézi forrás" : ""}${q.magyarazat ? " · 💬 magyarázat" : ""}
             </div>
 
             <div class="question-text">
