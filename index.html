@@ -693,8 +693,10 @@ let questionResults = [];
   /******************************************************
    * 6) RENDER QUESTION
    ******************************************************/
+  let kerdesKezdet = Date.now();   // a válaszidőhöz
   function renderQuestion(restoredChecked = null) {
     const q = selectedQuestions[currentIndex];
+    kerdesKezdet = Date.now();
     scoreAtQuestionStart = userScore;
     answered = false;
     answeredChecked = [];
@@ -761,7 +763,7 @@ let questionResults = [];
       inputs.forEach(inp => {
         inp.checked = restoredChecked.includes(parseInt(inp.value));
       });
-      submitAnswer(restoredChecked);
+      submitAnswer(restoredChecked, true);
     }
 
     // Haladás mentése (frissítés után innen folytatódik)
@@ -771,7 +773,7 @@ let questionResults = [];
   /******************************************************
    * 7) CHECK ANSWER
    ******************************************************/
-  function submitAnswer(checkedIndices) {
+  function submitAnswer(checkedIndices, visszaallitas) {
     const q = selectedQuestions[currentIndex];
 
     // Pontozás: (bejelölt helyes - bejelölt helytelen)
@@ -821,6 +823,13 @@ let questionResults = [];
 
     // A bejelölt válaszok azonnal mentésre kerülnek (frissítés után is megmaradnak)
     saveProgress();
+
+    // a válasz a könyvhöz is eljut (a hallgató haladásához és a napi kártyához); frissítés utáni visszaállításkor nem küldjük újra
+    if (!visszaallitas) postToParent({
+      type: 'quiz-answer', id: q.id, tema: q.category,
+      valasz: checkedIndices.slice(), helyes: q.correctAnswers.slice(),
+      arany: Math.round(fraction * 100) / 100, ms: Date.now() - kerdesKezdet
+    });
   }
 
   checkBtn.addEventListener('click', () => {
