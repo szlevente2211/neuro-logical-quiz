@@ -406,6 +406,14 @@
     /* kézzel írt magyarázat (a kérdésbankban, nem kötelező) */
     .magyarazat { margin-top: 12px; padding: 12px 14px; border-left: 4px solid #2f6fd6; border-radius: 8px; background: rgba(47, 111, 214, 0.08); text-align: left; line-height: 1.5; }
     .magyarazat b { display: block; margin-bottom: 4px; }
+    /* beágyazva: nincs görgetés; ami nem fér el, rövid formában (illeszt) */
+    html.beagy, html.beagy body { overflow: hidden !important; }
+    .tomor .napi-reszlet { display: none; }
+    .tomor:has(.napi-forras) .magyarazat { display: none; }
+    .tomor .napi-forras button { margin-top: 6px; }
+    .tomor2 .napi-forras + .napi-forras { display: none; }
+    .magyarazat.vagott { position: relative; overflow: hidden; }
+    .magyarazat.vagott::after { content: "…"; position: absolute; right: 8px; bottom: 2px; padding-left: 24px; background: linear-gradient(90deg, transparent, #eef3fb 40%); font-weight: 700; }
     body.napi .timer { display: none; }
     .napi-mod { display: none; }
     body.napi .napi-mod { display: block; font-weight: 700; color: var(--header-count); padding: 4px 12px; border-radius: 999px; background: rgba(47, 111, 214, 0.1); }
@@ -868,6 +876,7 @@ let questionResults = [];
     );
 
     // Az ellenőrzés megtörtént: a válaszok zárolása
+    reportHeight();   // a kérdés magassága még a visszajelzés előtt: ellenőrzés közben a keret már nem méreteződik
     answered = true;
     answeredChecked = checkedIndices.slice();
     optionsContainerEl.querySelectorAll('input').forEach(inp => {
@@ -938,7 +947,7 @@ let questionResults = [];
     submitAnswer(checkedIndices);
     // napi ismétlés (fix keretben): a visszajelzés elejéhez görget, hogy a magyarázat és a könyvbeli részlet is az elejétől látsszon
     if (NAPI && FIXED) setTimeout(() => window.scrollTo({ top: Math.max(0, feedbackEl.getBoundingClientRect().top + window.scrollY - 70), behavior: 'auto' }), 150);
-    else requestScroll('bottom'); // Ellenőrzés után: a kvíz aljára
+    else if (!BEAGY) requestScroll('bottom'); // Ellenőrzés után: a kvíz aljára (beágyazva nincs görgetés)
   });
 
   /******************************************************
@@ -978,6 +987,26 @@ let questionResults = [];
     checkBtn.classList.add('hidden');
     nextBtn.classList.remove('hidden');
     if (NAPI) napiVisszajelzes(status, question);
+    illeszt();
+  }
+  // Beágyazva a keret mérete ellenőrzés közben rögzített, és a kvíz nem görgethető. Ha a visszajelzés nem fér el:
+  // 1. a könyvbeli részletek és a magyarázat helyett csak a hely („A válasz itt található: …”) és az „Ugrás a könyvbe” marad;
+  // 2. ha így sem fér el, csak az első hely; 3. könyvbeli hely nélkül a magyarázat annyi sorig látszik, amennyi elfér.
+  var BEAGY = window.parent !== window && !FIXED;   // var: a visszaállított kérdés korábban is kérheti
+  if (BEAGY) document.documentElement.classList.add('beagy');
+  function illeszt() {
+    if (!(window.parent !== window && !FIXED)) return;
+    clearTimeout(illeszt.t); illeszt.t = setTimeout(() => {
+      const fb = feedbackEl, de = document.documentElement;
+      fb.classList.remove('tomor', 'tomor2');
+      fb.querySelectorAll('.magyarazat').forEach(m => { m.classList.remove('vagott'); m.style.maxHeight = ''; });
+      const tul = () => de.scrollHeight - window.innerHeight;
+      if (tul() <= 1) return;
+      fb.classList.add('tomor');
+      if (tul() > 1) fb.classList.add('tomor2');
+      if (tul() > 1) fb.querySelectorAll('.magyarazat').forEach(m => { if (m.offsetHeight) { m.style.maxHeight = Math.max(44, m.offsetHeight - tul() - 6) + 'px'; m.classList.add('vagott'); } });
+      window.scrollTo(0, 0);
+    }, 30);
   }
 
   /******************************************************
@@ -1323,7 +1352,24 @@ scoreContainerEl.classList.remove('hidden');
     initQuiz(null, L);
     requestScroll('top');
   }
+  // ábrafeladat közben ellapozott, és visszajött: a könyv ott folytatja (a kör kérdéseinek eredményével együtt)
+  function napiAbraFolyt() {
+    return new Promise(resolve => {
+      if (window.parent === window) { resolve(null); return; }
+      let kesz = false;
+      function onMsg(e) { if (e.source !== window.parent || !e.data || e.data.type !== 'quiz-napi-abra-folyt-v') return; kesz = true; window.removeEventListener('message', onMsg); resolve(e.data.van ? e.data : null); }
+      window.addEventListener('message', onMsg);
+      postToParent({ type: 'quiz-napi-abra-folyt' });
+      setTimeout(() => { if (!kesz) { window.removeEventListener('message', onMsg); resolve(null); } }, 2500);
+    });
+  }
   async function napiIndul() {
+    const fo = await napiAbraFolyt();
+    if (fo) {
+      napiSzabad = !!fo.szabad; napiModJel();
+      questionResults = (Array.isArray(fo.qr) ? fo.qr : []).slice(0, 20).map(r => ({ category: String(r && r.category || ''), fraction: Math.max(0, Math.min(1, +(r && r.fraction) || 0)), ism: !!(r && r.ism) }));
+      await napiVege(); requestScroll('top'); return;
+    }
     const saved = loadProgress(await getSavedRaw());
     if (saved) { try { napiSzabad = sessionStorage.getItem('neurokviz_napi_mod') === '1'; } catch (e) {} napiModJel(); initQuiz(saved); } else napiInditas(false);
   }
@@ -1357,13 +1403,14 @@ scoreContainerEl.classList.remove('hidden');
         const T = Array.isArray(e.data.talalatok) ? e.data.talalatok.slice(0, 5) : [{ cim: e.data.cim, reszlet: e.data.reszlet }];
         T.forEach((x, n) => {
           const box = document.createElement('div'); box.className = 'napi-forras';
-          const b = document.createElement('b'); b.textContent = '📖 A könyvből – ' + x.cim;
+          const b = document.createElement('b'); b.textContent = '📖 A válasz itt található: ' + x.cim;
           box.appendChild(b);
           (Array.isArray(x.reszletek) ? x.reszletek : [x.reszlet]).forEach(r => { const t = document.createElement('div'); t.className = 'napi-reszlet'; t.textContent = '„' + r + '”'; box.appendChild(t); });
           const g = document.createElement('button'); g.textContent = 'Ugrás a könyvbe';
           g.addEventListener('click', () => postToParent({ type: 'quiz-ugras', id: q.id, n: n }));
           box.appendChild(g); hova.appendChild(box);
         });
+        illeszt();
       }
       window.addEventListener('message', onMsg);
       postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok, rontott: rontott, tema: q.category, forras: typeof q.forras === 'string' ? q.forras : '', forrasok: q.forrasok && typeof q.forrasok === 'object' && !Array.isArray(q.forrasok) ? q.forrasok : null, szinonimak: SZINONIMAK });
@@ -1388,7 +1435,7 @@ scoreContainerEl.classList.remove('hidden');
         }
       }
       window.addEventListener('message', onMsg);
-      postToParent({ type: 'quiz-napi-abra', szabad: napiSzabad });
+      postToParent({ type: 'quiz-napi-abra', szabad: napiSzabad, qr: questionResults.slice(0, 20).map(r => ({ category: r.category, fraction: r.fraction, ism: !!r.ism })) });
       setTimeout(() => { if (van === null) { window.removeEventListener('message', onMsg); resolve(null); } }, 15000);
     });
   }
@@ -1476,6 +1523,8 @@ scoreContainerEl.classList.remove('hidden');
    ******************************************************/
   function reportHeight() {
     if (window.parent === window || FIXED) return; // nincs beágyazva, vagy fix magasságú keret
+    // ellenőrzés után (a kérdés még látszik) nem jelentünk: a keret mérete marad, a visszajelzés a meglévő helyre kerül
+    if (answered && document.getElementById('quiz-layout').style.display !== 'none') return;
     const height = Math.ceil(Math.max(
       document.body.getBoundingClientRect().height,
       document.body.scrollHeight
