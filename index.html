@@ -1246,7 +1246,7 @@ scoreContainerEl.classList.remove('hidden');
         });
       }
       window.addEventListener('message', onMsg);
-      postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok, rontott: rontott, tema: q.category, forras: typeof q.forras === 'string' ? q.forras : '', szinonimak: SZINONIMAK });
+      postToParent({ type: 'quiz-forras', id: q.id, kerdes: kerdes, valaszok: valaszok, rontott: rontott, tema: q.category, forras: typeof q.forras === 'string' ? q.forras : '', forrasok: q.forrasok && typeof q.forrasok === 'object' && !Array.isArray(q.forrasok) ? q.forrasok : null, szinonimak: SZINONIMAK });
     }
   }
   function napiVege() {
