@@ -1079,6 +1079,13 @@
     if (Array.isArray(existingQuestions)) {
       questionPool = existingQuestions;
 
+      // a betöltött legnagyobb azonosító megjegyzése, és az ismétlődő azonosítók jelzése
+      idHatar = legnagyobbId();
+      try { localStorage.setItem(ID_KULCS, String(idHatar)); } catch (e) {}
+      const lat = {}, dupla = [];
+      questionPool.forEach(q => { const k = String(q.id); if (lat[k]) dupla.push(k); lat[k] = 1; });
+      if (dupla.length) setTimeout(() => alert('Figyelem: ezek az azonosítók több kérdésnél is szerepelnek: ' + [...new Set(dupla)].join(', ') + '\nA hallgatók eredményei így összekeverednek. Javítsd a questions.json-ban.'), 300);
+
       questionPool.forEach(question => {
         if (
           question.category &&
@@ -1123,21 +1130,38 @@
    * ============================================================
    */
 
+  // Az azonosító a kérdés állandó sorszáma: a hallgatók eredményei ehhez tartoznak.
+  // A sorrend nyugodtan változtatható; egy törölt kérdés azonosítóját nem adjuk ki újra.
+  // A valaha kiadott legnagyobb azonosítót maga a questions.json őrzi (az első kérdés
+  // rejtett „_legnagyobbId” mezőjében; a kvíz ezt nem használja), így bármelyik gépen
+  // szerkesztesz, ugyanonnan folytatódik. Tartaléknak a böngésző is megjegyzi.
+  const ID_KULCS = 'nk-kerdes-legnagyobb-id', REJTETT_ID = '_legnagyobbId';
+  let idHatar = 0;   // a fájlból betöltött és az azóta kiadott legnagyobb azonosító
+  function legnagyobbId() {
+    let m = idHatar;
+    questionPool.forEach(q => {
+      const a = Number(q.id), b = Number(q[REJTETT_ID]);
+      if (Number.isFinite(a)) m = Math.max(m, a);
+      if (Number.isFinite(b)) m = Math.max(m, b);
+    });
+    try { m = Math.max(m, Number(localStorage.getItem(ID_KULCS)) || 0); } catch (e) {}
+    return m;
+  }
   function generateId() {
-
-    if (questionPool.length === 0) {
-      return 1;
-    }
-
-    const ids = questionPool
-      .map(q => Number(q.id))
-      .filter(id => Number.isFinite(id));
-
-    if (ids.length === 0) {
-      return 1;
-    }
-
-    return Math.max(...ids) + 1;
+    const uj = legnagyobbId() + 1;
+    idHatar = uj;
+    try { localStorage.setItem(ID_KULCS, String(uj)); } catch (e) {}
+    return uj;
+  }
+  // a kimenő questions.json: a rejtett mező csak az első kérdésen szerepel
+  function kimenet() {
+    const m = legnagyobbId();
+    return questionPool.map((q, i) => {
+      const o = Object.assign({}, q);
+      delete o[REJTETT_ID];
+      if (i === 0 && m > 0) o[REJTETT_ID] = m;
+      return o;
+    });
   }
 
 
@@ -1858,7 +1882,7 @@ function clearForm() {
       document.getElementById("jsonOutput");
 
     output.textContent =
-      JSON.stringify(questionPool, null, 2);
+      JSON.stringify(kimenet(), null, 2);
 
   }
 
@@ -1886,7 +1910,7 @@ function clearForm() {
 
 
     const json =
-      JSON.stringify(questionPool, null, 2);
+      JSON.stringify(kimenet(), null, 2);
 
     const blob =
       new Blob(
@@ -1931,7 +1955,7 @@ function clearForm() {
   async function copyJSON() {
 
     const json =
-      JSON.stringify(questionPool, null, 2);
+      JSON.stringify(kimenet(), null, 2);
 
     try {
 
