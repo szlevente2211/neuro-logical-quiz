@@ -878,7 +878,7 @@ let questionResults = [];
       fraction: fraction,
       ism: ism
     });
-    if (NAPI && !ism && fraction < 1 && !visszaallitas) selectedQuestions.push(q);
+    if (NAPI && !ism && fraction < 1 && !visszaallitas && selectedQuestions.length < NAPI_MAX) selectedQuestions.push(q);
 
     // A bejelölt válaszok azonnal mentésre kerülnek (frissítés után is megmaradnak)
     saveProgress();
@@ -1153,20 +1153,23 @@ scoreContainerEl.classList.remove('hidden');
       setTimeout(() => { if (!kesz) { window.removeEventListener('message', onMsg); resolve(null); } }, 10000);
     });
   }
+  const NAPI_MAX = 5;
   function napiLista(a, tobb) {
     const byId = new Map(originalPool.filter(q => q.id !== undefined && q.id !== null).map(q => [String(q.id), q]));
     const ism = new Set((a.ism || []).map(String));
     const temak = (a.temak || []).map(String);
     const temaOk = q => temak.includes('mind') || temak.includes(q.category);
     const ujak = keverd(originalPool.filter(q => !ism.has(String(q.id)) && temaOk(q)));
+    // egy körben legfeljebb NAPI_MAX kérdés: NAPI_MAX - 1 különböző + az első rontott egyszeri ismétlése
+    const N = NAPI_MAX - 1;
     let L;
     if (!tobb) {
-      L = (a.due || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, 6);
-      if (L.length < 6) L = L.concat(ujak.slice(0, Math.min(a.uj || 0, 6 - L.length)));
+      L = (a.due || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, N);
+      if (L.length < N) L = L.concat(ujak.slice(0, Math.min(a.uj || 0, N - L.length)));
     } else {
-      L = (a.gyenge || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, 5);
-      if (L.length < 5) L = L.concat(ujak.slice(0, 5 - L.length));
-      if (L.length < 5) L = L.concat(keverd(originalPool.filter(q => !L.includes(q))).slice(0, 5 - L.length));
+      L = (a.gyenge || []).map(k => byId.get(String(k))).filter(Boolean).slice(0, N);
+      if (L.length < N) L = L.concat(ujak.slice(0, N - L.length));
+      if (L.length < N) L = L.concat(keverd(originalPool.filter(q => !L.includes(q))).slice(0, N - L.length));
     }
     return L;
   }
@@ -1185,7 +1188,7 @@ scoreContainerEl.classList.remove('hidden');
   }
   function napiTobbGomb(hova) {
     const b = document.createElement('button');
-    b.className = 'napi-tobb'; b.textContent = 'Még 5 kérdés';
+    b.className = 'napi-tobb'; b.textContent = 'Még egy kör';
     b.addEventListener('click', () => { b.disabled = true; napiInditas(true); });
     hova.appendChild(b);
   }
