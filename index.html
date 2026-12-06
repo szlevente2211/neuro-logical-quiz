@@ -434,6 +434,12 @@
     .napi-abra-box ul { margin: 2px 0 0; }
     .napi-abra-jo { color: #2f7d4f; }
     .napi-maradt { margin: 6px 0 0; }
+    /* előbb felidézés: a lehetőségek helye megmarad (a keret nem ugrik), fölöttük a kérés */
+    .options.felidez { position: relative; }
+    .options.felidez > .option-item { visibility: hidden; }
+    .felidez-v { visibility: hidden; }
+    .felidez-f { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; border: 2px dashed #9fb3d6; border-radius: 10px; background: rgba(47, 111, 214, 0.05); }
+    .felidez-f p { margin: 0; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -787,6 +793,7 @@ let questionResults = [];
     questionTextEl.innerHTML = formatTextForHTML(q.question);
 
     optionsContainerEl.innerHTML = '';
+    optionsContainerEl.classList.remove('felidez'); checkBtn.classList.remove('felidez-v');
     feedbackEl.textContent = '';
     feedbackEl.style.display = 'none';
     feedbackEl.className = 'feedback'; // reset classes
@@ -835,6 +842,9 @@ let questionResults = [];
 
       optionsContainerEl.appendChild(wrapper);
     });
+
+    // napi ismétlés: a stabil kérdésnél előbb felidézés (frissítés utáni visszaállításnál nem)
+    if (NAPI && !restoredChecked) napiFelidez(q);
 
     // Update "questions remaining"
     questionsRemainingEl.textContent = (selectedQuestions.length - currentIndex);
@@ -1325,7 +1335,20 @@ scoreContainerEl.classList.remove('hidden');
         tolt(L, gyenge.filter(nemMa), N); tolt(L, keverd(originalPool.filter(nemMa)), N); tolt(L, keverd(originalPool), N);
       }
     }
-    return L;
+    // a kör sorrendje véletlen (a leckék és témák keverednek); a kiválasztás fent a sürgősség szerint történt
+    return keverd(L);
+  }
+  // előbb felidézés: a már stabil kérdéseknél (legalább 7 napos stabilitás) a lehetőségek eleinte rejtve vannak
+  const FELIDEZ_S = 7;
+  function napiFelidez(q) {
+    const S = napiA && napiA.stab, s = S ? +S[String(q.id)] || 0 : 0;
+    if (s < FELIDEZ_S) return;
+    optionsContainerEl.classList.add('felidez'); checkBtn.classList.add('felidez-v');
+    const d = document.createElement('div'); d.className = 'felidez-f';
+    const p = document.createElement('p'); p.textContent = '🧠 Ezt már jól tudod: előbb idézd fel fejben a választ, csak utána nézd meg a lehetőségeket.';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Megvan, mutasd a lehetőségeket';
+    b.addEventListener('click', () => { optionsContainerEl.classList.remove('felidez'); checkBtn.classList.remove('felidez-v'); d.remove(); });
+    d.append(p, b); optionsContainerEl.appendChild(d);
   }
   function napiUzenet(cim, szoveg, gomb) {
     clearProgress();
