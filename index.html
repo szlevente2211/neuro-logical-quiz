@@ -1280,7 +1280,7 @@ scoreContainerEl.classList.remove('hidden');
     function rajz() {
       d.replaceChildren();
       const s = document.createElement('span'), v = napiA.vizsga;
-      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + '). ' + (napiZaro(napiA) ? 'Az utolsó két napon új kérdés már nem jön: a napi ismétlés mellett a korábban elrontott kérdések és ábraterületek jönnek még egyszer.' : 'Ma ' + napiKvota(napiA, napiUjDb(napiA)) + ' új kérdés jön a könyv összes leckéjéből (a még meg nem nyitottakból is), témánként felváltva, hogy minden témából láss.'); }
+      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + '). ' + (napiZaro(napiA) ? 'Az utolsó két napon új kérdés már nem jön: a napi ismétlés mellett a korábban elrontott, még bizonytalan kérdések és ábraterületek jönnek vissza (naponta legfeljebb 25 kérdés és 10 terület).' : 'Ma ' + napiKvota(napiA, napiUjDb(napiA)) + ' új kérdés jön a könyv összes leckéjéből (a még meg nem nyitottakból is), témánként felváltva, hogy minden témából láss.' + (n <= 4 ? ' A vizsga előtti 4 napban a korábban elrontott, még bizonytalan kérdések is visszajönnek, napokra elosztva.' : '')); }
       else s.textContent = '🎯 Ha megadod a vizsgád dátumát, a könyv összes leckéjéből jönnek új kérdések, elosztva úgy, hogy addigra mindegyik sorra kerüljön. Enélkül csak a már megnyitott leckékből.';
       d.append(s, gomb(v ? 'Módosítás' : 'Vizsgadátum megadása', szerk));
     }
