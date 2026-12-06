@@ -697,6 +697,8 @@ let questionResults = [];
 
     questionPool = await response.json();
     { const sz = Array.isArray(questionPool) && questionPool.find(q => q && typeof q._szinonimak === 'string'); SZINONIMAK = sz ? sz._szinonimak : ''; }
+    // a könyv haladásjelzőihez: melyik kérdés melyik témához tartozik (a teljes kérdésbank, a témaszűrés előtt)
+    { const T = {}; (Array.isArray(questionPool) ? questionPool : []).forEach(q => { if (q && (typeof q.id === 'number' || typeof q.id === 'string') && typeof q.category === 'string' && q.category) (T[q.category] = T[q.category] || []).push(q.id); }); postToParent({ type: 'quiz-temak', t: T }); }
     if (TOPICS.length) questionPool = questionPool.filter(q => TOPICS.includes(q.category));
     if (!questionPool.length) throw new Error('Nincs kérdés a megadott témakörben: ' + (TOPICS.join(', ') || '(összes)'));
     config.questionsToPick = Math.min(config.questionsToPick, questionPool.length);
