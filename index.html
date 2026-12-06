@@ -1243,14 +1243,18 @@ scoreContainerEl.classList.remove('hidden');
   }
   const NAPI_MAX = 5;
   let napiA = null;   // a könyvtől kapott utolsó napi adat (a vizsgadátumhoz)
-  // ma összesen hány új kérdés: alapból 3; vizsgamódban a megnyitott leckék még nem látott kérdései elosztva a vizsga előtti 3. napig (3–30)
+  // ma összesen hány új kérdés: alapból 3; vizsgamódban a még nem látott kérdések elosztva a vizsga előtti 3. napig (3–30);
+  // az utolsó 2 napon új már nem jön (akkor a korábban rontottak jönnek még egyszer)
+  const napiZaro = a => !!(a && a.vizsga && a.vizsga - maNap() <= 2);
   function napiKvota(a, ujDb) {
     if (!a.vizsga) return 3;
-    const napok = Math.max(1, a.vizsga - maNap() - 3);
+    if (napiZaro(a)) return 0;
+    const napok = Math.max(1, a.vizsga - maNap() - 2);
     return Math.min(30, Math.max(3, Math.ceil((ujDb + (a.ujMa || 0)) / napok)));
   }
   function napiUjMa(a, ujDb) { return a.vizsga ? Math.max(0, napiKvota(a, ujDb) - (a.ujMa || 0)) : (a.uj || 0); }
   function napiUjDb(a) {
+    if (napiZaro(a)) return 0;
     const ism = new Set((a.ism || []).map(String)), temak = (a.temak || []).map(String);
     return originalPool.filter(q => !ism.has(String(q.id)) && (!!a.vizsga || temak.includes('mind') || temak.includes(q.category))).length;
   }
@@ -1276,7 +1280,7 @@ scoreContainerEl.classList.remove('hidden');
     function rajz() {
       d.replaceChildren();
       const s = document.createElement('span'), v = napiA.vizsga;
-      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + '). Ma ' + napiKvota(napiA, napiUjDb(napiA)) + ' új kérdés jön a könyv összes leckéjéből (a még meg nem nyitottakból is), hogy addigra mindegyik sorra kerüljön.'; }
+      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + '). ' + (napiZaro(napiA) ? 'Az utolsó két napon új kérdés már nem jön: a napi ismétlés mellett a korábban elrontott kérdések és ábraterületek jönnek még egyszer.' : 'Ma ' + napiKvota(napiA, napiUjDb(napiA)) + ' új kérdés jön a könyv összes leckéjéből (a még meg nem nyitottakból is), témánként felváltva, hogy minden témából láss.'); }
       else s.textContent = '🎯 Ha megadod a vizsgád dátumát, a könyv összes leckéjéből jönnek új kérdések, elosztva úgy, hogy addigra mindegyik sorra kerüljön. Enélkül csak a már megnyitott leckékből.';
       d.append(s, gomb(v ? 'Módosítás' : 'Vizsgadátum megadása', szerk));
     }
@@ -1319,12 +1323,30 @@ scoreContainerEl.classList.remove('hidden');
     return { k: (a.maRossz || []).map(String).filter(x => van.has(x) && !o.k.includes(x)),
       a: ((a.abra && a.abra.maRossz) || []).map(String).filter(x => !o.a.includes(x)) };
   }
+  // az új kérdések sorrendje: először széltében (minden témából egy), utána a témák lefedettsége szerint felváltva;
+  // ami jól megy (legalább 4 látott kérdés, legfeljebb 15%-a valaha rontott), abból fele olyan ütemben jön új, a gyengébb témából gyorsabban
+  function napiUjSorrend(Q, a) {
+    const ism = new Set((a.ism || []).map(String)), rossz = new Set((a.rossz || []).map(String)), T = new Map();
+    const tema = q => String(q.category || '');
+    originalPool.forEach(q => { const t = tema(q); if (!T.has(t)) T.set(t, { db: 0, lat: 0, ros: 0, v: [] }); const x = T.get(t); x.db++;
+      if (ism.has(String(q.id))) { x.lat++; if (rossz.has(String(q.id))) x.ros++; } });
+    Q.forEach(q => T.get(tema(q)).v.push(q));
+    const L = [...T.values()].filter(x => x.v.length);
+    L.forEach(x => { x.v = keverd(x.v); const p = x.lat ? x.ros / x.lat : 0; x.w = x.lat >= 4 && p <= 0.15 ? 0.5 : 1 + p; x.k = 0; });
+    const ki = [];
+    while (ki.length < Q.length) {
+      let b = null, bp = Infinity;
+      for (const x of L) { if (x.k >= x.v.length) continue; const pr = x.lat + x.k === 0 ? -1 + Math.random() * 0.01 : (x.lat + x.k) / x.db / x.w + Math.random() * 1e-6; if (pr < bp) { bp = pr; b = x; } }
+      if (!b) break; ki.push(b.v[b.k++]);
+    }
+    return ki;
+  }
   function napiLista(a, tobb, mod) {
     const byId = new Map(originalPool.filter(q => q.id !== undefined && q.id !== null).map(q => [String(q.id), q]));
     const ism = new Set((a.ism || []).map(String));
     const temak = (a.temak || []).map(String);
     const temaOk = q => !!a.vizsga || temak.includes('mind') || temak.includes(q.category);   // vizsgamódban a könyv összes leckéjéből
-    const ujak = keverd(originalPool.filter(q => !ism.has(String(q.id)) && temaOk(q)));
+    const ujak = napiUjSorrend(originalPool.filter(q => !ism.has(String(q.id)) && temaOk(q)), a);
     // egy kör NAPI_MAX helyes: ha a kör közben hibázik, az utolsó hely helyére az első rontott kérdés ismétlése kerül
     const N = NAPI_MAX;
     const ids = x => (x || []).map(k => byId.get(String(k))).filter(Boolean);
@@ -1394,10 +1416,12 @@ scoreContainerEl.classList.remove('hidden');
       if (hk || ha) p.append(' ' + hiba + ' Ezeket még egyszer átveheted.');
     } else if (hk || ha) {
       d.dataset.cim = '🔁 Mai hibák még egyszer · nem kötelező';
+      if (napiZaro(a)) p.append('A vizsga előtti utolsó napokon új kérdés már nem jön. ');
       p.append(hiba + ' Ha még ma újra megoldod őket, jobban rögzül a helyes válasz. Az ütemezésen ez nem változtat: a mai első válasz számít.');
     } else {
       d.dataset.cim = '💡 Hogyan tovább?';
-      p.append(a && a.vizsga ? 'A könyv összes kérdését láttad már, és a mai hibáidat is átvetted. Holnap újabb esedékes kérdések jönnek.'
+      p.append(napiZaro(a) ? 'A vizsga előtti utolsó napokon új kérdés már nem jön, és a mára esedékes ismétlést befejezted. Sok sikert a vizsgán!'
+        : a && a.vizsga ? 'A könyv összes kérdését láttad már, és a mai hibáidat is átvetted. Holnap újabb esedékes kérdések jönnek.'
         : 'A megnyitott leckékből már nincs új kérdés' + (a && (a.maRossz || []).length ? ', és a mai hibáidat is átvetted' : '') + '. Nyiss meg egy újabb leckét, vagy add meg a vizsgád dátumát: akkor a könyv összes leckéjéből jönnek új kérdések.');
     }
     d.appendChild(p);
