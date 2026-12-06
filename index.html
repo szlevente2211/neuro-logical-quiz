@@ -425,6 +425,7 @@
     .napi-cimke.ism { background: #fdecec; color: #a01c1c; }
     .napi-cimke.ell { background: #fff3d6; color: #7a5a00; }
     .napi-dontes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .proba-sav .proba-fig { flex: 1 1 100%; color: #8a3b00; }
     .proba-sav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #fff3d6; color: #4a3a00; font-size: .92em; }
     .napi-mod { display: none; }
     body.napi .napi-mod { display: block; font-weight: 700; color: var(--header-count); padding: 4px 12px; border-radius: 999px; background: rgba(47, 111, 214, 0.1); }
@@ -496,7 +497,9 @@
     const FIXED = qs.get('fix') === '1';
     // &mod=napi   napi ismétlés: a kérdéseket a könyv ütemezője adja (nincs sorsolás és időzítő); a lecke végi kvíz ettől független
     const NAPI = qs.get('mod') === 'napi';
-    const PROBA = !NAPI && qs.get('proba') === '1';   // próbavizsga a napi teszt helyén (a könyv nyitja vizsgamódban)
+    // &proba=1   próbavizsga (a könyv [PRÓBAVIZSGA] blokkja vagy a napi teszt gombja nyitja): &cim= a címe, &abra= utána hány
+    //            ábrafeladat jön (a könyv adja), &napi=1 a napi teszt helyén fut; a végén az eredményt a könyv kapja meg
+    const PROBA = !NAPI && qs.get('proba') === '1';
     const maNap = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5); };
     const config = {
       // total time in seconds
@@ -718,9 +721,25 @@ let questionResults = [];
     if (NAPI) { document.body.classList.add('napi'); napiIndul(); return; }
     if (PROBA) {
       const b = document.createElement('div'); b.className = 'proba-sav';
-      const t = document.createElement('span'); t.innerHTML = '<b>📝 Próbavizsga</b> · ' + config.questionsToPick + ' kérdés a könyv összes témájából, időre. A válaszaid a napi tesztbe is beszámítanak.';
-      const g = document.createElement('button'); g.type = 'button'; g.textContent = '← Vissza a napi teszthez'; g.addEventListener('click', () => postToParent({ type: 'quiz-proba-vissza' }));
-      b.append(t, g); document.querySelector('.quiz-container').prepend(b);
+      const ab = Math.max(0, parseInt(qs.get('abra'), 10) || 0);
+      const rajz = () => {
+        b.replaceChildren();
+        const t = document.createElement('span'), cb = document.createElement('b');
+        cb.textContent = '📝 ' + (qs.get('cim') || 'Próbavizsga').slice(0, 80);
+        t.append(cb, ' · ' + config.questionsToPick + ' kérdés' + (ab ? ', utána ' + ab + ' ábrafeladat' : ''));
+        const g = document.createElement('button'); g.type = 'button'; g.textContent = qs.get('napi') === '1' ? '← Vissza a napi teszthez' : 'Befejezés';
+        g.addEventListener('click', () => {
+          // kilépés előtt figyelmeztet: a próbavizsga a jelenlegi állapotában lezárul
+          b.replaceChildren();
+          const f = document.createElement('span'); f.className = 'proba-fig';
+          f.textContent = 'Ha most kilépsz, a próbavizsga a jelenlegi állapotában lezárul, és a meg nem oldott feladatok rossznak számítanak.';
+          const ki = document.createElement('button'); ki.type = 'button'; ki.textContent = 'Kilépek'; ki.addEventListener('click', () => probaKesz(true));
+          const ma = document.createElement('button'); ma.type = 'button'; ma.textContent = 'Folytatom'; ma.addEventListener('click', rajz);
+          b.append(f, ki, ma); reportHeight();
+        });
+        b.append(t, g);
+      };
+      rajz(); document.querySelector('.quiz-container').prepend(b);
     }
     initQuiz(loadProgress(await getSavedRaw()));
   } catch (error) {
@@ -745,7 +764,7 @@ let questionResults = [];
       selectedQuestions = saved.questions;
       currentIndex = saved.currentIndex;
       userScore = saved.score;
-      timeRemaining = saved.timeRemaining;
+      timeRemaining = PROBA ? Math.min(saved.timeRemaining, config.totalTime) : saved.timeRemaining;
       questionResults = saved.questionResults || [];
       if (saved.answered) restoredChecked = saved.checked;
 
@@ -1213,8 +1232,21 @@ function renderFinalFeedback(finalScore) {
 }
     
     
+  // próbavizsga vége (vagy kilépés): kérdésenként a téma és az eredmény (a meg nem válaszolt 0); az ábrafeladatokat és az
+  // összesített eredményt a könyv mutatja
+  let probaVege = false;
+  function probaKesz(kilep) {
+    if (probaVege) return; probaVege = true;
+    clearInterval(timerInterval); timerInterval = null;
+    clearProgress();
+    const qr = selectedQuestions.map((q, i) => i < questionResults.length ? { c: questionResults[i].category, f: questionResults[i].fraction } : { c: q.category, f: 0 });
+    document.getElementById('quiz-layout').style.display = 'none';
+    const sav = document.querySelector('.proba-sav'); if (sav) sav.remove();
+    postToParent({ type: 'quiz-proba-kesz', qr: qr, kilep: !!kilep });
+  }
   function endQuiz() {
     if (NAPI) { napiVege(); return; }
+    if (PROBA && window.parent !== window) { probaKesz(false); return; }
     clearInterval(timerInterval);
     timerInterval = null;
     clearProgress(); // a befejezett teszt után frissítéskor újraindul
@@ -1344,9 +1376,8 @@ scoreContainerEl.classList.remove('hidden');
     function rajz() {
       d.replaceChildren();
       const s = document.createElement('span'), v = napiA.vizsga;
-      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + '). Az új kérdések és ábrák a könyv összes leckéjéből jönnek; ahol a tudásod 85% alatt van, onnan arányosan több. Körönként egy már kész kérdés vagy ábra is visszajön „Emlékszel még?” jelöléssel.'; }
-      else s.textContent = '🎯 Ha megadod a vizsgád dátumát, a könyv összes leckéjéből jönnek új kérdések, a gyengébb témákból több. Enélkül csak a már megnyitott leckékből.';
-      d.append(s, gomb(v ? 'Módosítás' : 'Vizsgadátum megadása', szerk));
+      if (v) { const n = v - maNap(); s.textContent = '🎯 Vizsga: ' + napSzoveg(v) + ' (' + (n === 1 ? 'holnap' : n + ' nap múlva') + ')'; d.append(s); }
+      d.append(gomb(v ? 'Módosítás' : '🎯 Vizsgadátum megadása', szerk));
       if (v) d.append(gomb('📝 Próbavizsga', () => postToParent({ type: 'quiz-probavizsga' })));
     }
     function szerk() {
@@ -1407,21 +1438,15 @@ scoreContainerEl.classList.remove('hidden');
     const d = document.createElement('div'), van = napiVan(a), H = napiHibaMarad(a), hk = H.k.length, ha = H.a.length;
     d.className = 'napi-szabad-doboz';
     const p = document.createElement('p'); p.className = 'napi-maradt';
-    if (rovid) d.dataset.rovid = '1'; else { const b = document.createElement('b'); b.textContent = '✓ A mai adag kész (' + NAPI_KOR + ' kör).'; p.appendChild(b); }
-    const hiba = 'Ma ' + [hk ? hk + ' kérdést' : '', ha ? ha + ' ábraterületet' : ''].filter(Boolean).join(' és ') + ' rontottál el.';
-    if (van) {
-      d.dataset.cim = '➕ Még egy kör · nem kötelező';
-      p.append(csakHiba(a) ? 'Ha van kedved, folytathatod: a következő kör is csak a korábbi hibáidból áll, utána ábrákkal.' : 'Ha van kedved, folytathatod: a következő kör ugyanígy új kérdésekből és a korábbi hibáidból áll, utána ábrákkal.');
-      if (hk || ha) p.append(' ' + hiba + ' Ezeket még egyszer átveheted.');
-    } else if (hk || ha) {
-      d.dataset.cim = '🔁 Mai hibák még egyszer · nem kötelező';
-      p.append(hiba + ' Ha még ma újra megoldod őket, közelebb kerülnek a „kész” állapothoz.');
-    } else {
+    if (rovid) d.dataset.rovid = '1'; else { const b = document.createElement('b'); b.textContent = '✓ A mai adag kész'; p.appendChild(b); }
+    if (van) d.dataset.cim = '➕ Még egy kör · nem kötelező';
+    else if (hk || ha) d.dataset.cim = '🔁 Mai hibák még egyszer · nem kötelező';
+    else {
       d.dataset.cim = '💡 Hogyan tovább?';
-      p.append(a && a.vizsga ? 'A könyv összes kérdésével végeztél, és nincs hibás kérdésed. Szép munka!'
-        : 'A megnyitott leckékből nincs több új vagy hibás kérdés. Nyiss meg egy újabb leckét, vagy add meg a vizsgád dátumát: akkor a könyv összes leckéjéből jönnek új kérdések.');
+      if (p.childNodes.length) p.append(' · ');
+      p.append(a && a.vizsga ? 'Nincs több új vagy hibás kérdés.' : 'Nincs több új vagy hibás kérdés. Nyiss meg egy újabb leckét, vagy add meg a vizsgád dátumát.');
     }
-    d.appendChild(p);
+    if (p.childNodes.length) d.appendChild(p);
     if (van) napiTobbGomb(d, 'Még egy kör', 'plusz');
     if (hk || ha) napiTobbGomb(d, '🔁 A mai hibák még egyszer', 'hibak', van);
     return d;
@@ -1508,10 +1533,9 @@ scoreContainerEl.classList.remove('hidden');
     if (status !== 'correct' || !(c === 'uj' || (c === 'ism' && kell <= 1))) return;
     const d = document.createElement('div');
     d.className = 'napi-ert';
-    d.innerHTML = '<span>Mennyire voltál biztos benne? Ha továbblépsz, a kérdés kész.</span>';
-    [[4, 'Könnyű', 'kész'], [3, 'Jó', 'még 1×'], [2, 'Nehéz', 'még 2×']].forEach(([g, t, m]) => {
+    [[4, 'Könnyű'], [3, 'Jó'], [2, 'Nehéz']].forEach(([g, t]) => {
       const b = document.createElement('button');
-      b.textContent = t + ' (' + m + ')';
+      b.textContent = t;
       b.addEventListener('click', () => { postToParent({ type: 'quiz-ertekeles', id: q.id, ertek: g }); nextBtn.click(); });
       d.appendChild(b);
     });
@@ -1625,19 +1649,19 @@ scoreContainerEl.classList.remove('hidden');
     const ab = abKesz !== undefined ? abKesz : await napiAbra();
     if (!napiHibak) korNo();
     const R = questionResults.filter(r => !r.ism);
-    const finalScore = R.length ? R.reduce((s, r) => s + r.fraction, 0) / R.length * 100 : 0;
     const a2 = await napiKer(false); if (a2 && !a2.nincs) napiA = a2;
     const meg = napiVan(a2) || await napiAbraMeg() > 0, k = korMa(), adag = !napiHibak && !napiSzabad && k < NAPI_KOR && meg, fb = document.getElementById('final-feedback');
     scoreContainerEl.querySelector('h2').textContent = napiHibak ? 'Kész a mai hibák ismétlése!' : adag || napiSzabad ? 'Kész ez a kör!' : 'A mai adag kész! ✓';
-    if (R.length) {
-      scorePercentEl.textContent = finalScore.toFixed(0) + '%'; renderFinalFeedback(finalScore);
-      // a mai adag még nincs kész: a „pihenés” mondat itt félrevezető
-      if (adag) fb.querySelectorAll('p').forEach(p => { if (p.textContent.includes('pihenést')) p.remove(); });
-    } else { scorePercentEl.textContent = ''; fb.className = 'final-feedback excellent'; fb.replaceChildren(); }
-    napiAbraSor(ab, fb);
+    // rövid visszajelzés: a kör kérdéseinek és ábrafeladatainak eredménye, egy sorban
+    scorePercentEl.textContent = ''; fb.className = 'final-feedback excellent'; fb.replaceChildren();
+    const sor = [];
+    if (R.length) sor.push('Kérdések: ' + R.filter(r => r.fraction >= 1).length + ' / ' + R.length + ' jó');
+    if (ab && ab.ossz) sor.push('Ábrafeladatok: ' + ab.jo + ' / ' + ab.ossz + ' jó');
+    if (sor.length) { const p = document.createElement('p'); p.className = 'napi-abra-ered'; p.textContent = sor.join(' · '); fb.appendChild(p); }
+    if (ab && ab.nincs) { const p = document.createElement('p'); p.className = 'napi-maradt'; p.textContent = '🖼 Ábrafeladat akkor jön, ha megnyitsz egy ábrás leckét.'; fb.appendChild(p); }
     if (adag) {
       const p = document.createElement('p'); p.className = 'napi-maradt';
-      p.textContent = '📅 A mai adagból ' + k + ' / ' + NAPI_KOR + ' kör kész.';
+      p.textContent = '📅 ' + k + ' / ' + NAPI_KOR + ' kör kész';
       fb.appendChild(p); napiTobbGomb(fb, 'Következő kör');
     } else fb.appendChild(napiSzabadDoboz(a2, k < NAPI_KOR));
     napiVizsgaSor(document.getElementById('final-feedback'));
