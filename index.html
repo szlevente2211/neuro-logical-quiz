@@ -184,6 +184,17 @@
       border-radius: 10px;
       display: none;
     }
+    /* „⚑ Hibás a kérdés?”: kis link a visszajelzés jobb felső sarkában, és a jelzés ablaka */
+    .feedback .jelz-l { float: right; margin: -4px -4px 0 8px; padding: 2px 8px; font-size: 0.8rem; font-weight: 500; color: inherit; opacity: 0.75; background: none; border: 1px solid transparent; box-shadow: none; }
+    .feedback .jelz-l:hover { opacity: 1; background: rgba(0,0,0,0.06); border-color: transparent; color: inherit; transform: none; }
+    .feedback .jelz-k { cursor: default; opacity: 0.85; }
+    .jelz-h { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 10px; background: rgba(10,27,51,0.45); }
+    .jelz-a { display: flex; flex-direction: column; gap: 6px; width: min(360px, 100%); max-height: 100%; overflow: auto; padding: 14px 16px; border-radius: 12px; background: #fff; color: #14213d; text-align: left; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
+    .jelz-a label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+    .jelz-a textarea { font: inherit; padding: 6px 8px; border: 1px solid #9aa7bd; border-radius: 6px; resize: none; }
+    .jelz-g { display: flex; gap: 8px; justify-content: flex-end; }
+    .jelz-g .jelz-m { background: #fff; color: #33415c; border-color: #9aa7bd; }
+    .jelz-g .jelz-m:hover { background: #eef2f8; color: #33415c; }
     /* feedback color states */
     .feedback.correct {
       background-color: #d7f0df; /* Light green */
@@ -1034,6 +1045,8 @@ let questionResults = [];
       konyvHely(question, hova);
     }
 
+    jelzLink(question);
+
     // Hide check button, show next
     checkBtn.classList.add('hidden');
     nextBtn.classList.remove('hidden');
@@ -1540,6 +1553,47 @@ scoreContainerEl.classList.remove('hidden');
       d.appendChild(b);
     });
     feedbackEl.appendChild(d);
+  }
+  // „⚑ Hibás a kérdés?”: a hallgató jelezheti az elírást, a rossz megoldást stb.; a könyv a személyes részével továbbítja a szerkesztőnek.
+  // Csak a könyvbe ágyazva (napi teszt, lecke végi kvíz); a könyv válaszol: kuldve / var (a személyes rész bekapcsolása után megy) / sok (napi keret)
+  function jelzLink(q) {
+    if (window.parent === window || !(NAPI || qs.get('konyv') === '1')) return;
+    const a = document.createElement('button'); a.type = 'button'; a.className = 'jelz-l'; a.textContent = '⚑ Hibás a kérdés?';
+    a.addEventListener('click', () => jelzAblak(q, a));
+    feedbackEl.insertBefore(a, feedbackEl.firstChild);
+  }
+  function jelzAblak(q, a) {
+    if (document.querySelector('.jelz-h')) return;
+    const h = document.createElement('div'); h.className = 'jelz-h';
+    h.innerHTML = '<form class="jelz-a"><b>Mi a hiba ezzel a kérdéssel?</b>' +
+      ['Elírás', 'Rossz a megoldás', 'Nem érthető', 'Egyéb'].map((x, i) => '<label><input type="radio" name="ok" value="' + x + '"' + (i ? '' : ' checked') + '> ' + x + '</label>').join('') +
+      '<textarea name="megj" maxlength="300" rows="2" placeholder="Megjegyzés (nem kötelező)"></textarea>' +
+      '<div class="jelz-g"><button type="button" class="jelz-m">Mégse</button><button type="button" class="jelz-s">Küldés</button></div></form>';
+    document.body.appendChild(h);
+    const f = h.querySelector('form'), zar = () => h.remove();
+    h.querySelector('.jelz-m').addEventListener('click', zar);
+    h.addEventListener('click', e => { if (e.target === h) zar(); });
+    h.addEventListener('keydown', e => { if (e.key === 'Escape') zar(); });
+    // a kvíz kerete (sandbox) nem enged űrlapküldést: sima gomb
+    f.addEventListener('submit', e => e.preventDefault());
+    h.querySelector('.jelz-s').addEventListener('click', () => {
+      const ok = (f.querySelector('input[name=ok]:checked') || {}).value || 'Egyéb', megj = f.querySelector('textarea').value.trim().slice(0, 300);
+      f.querySelectorAll('button,input,textarea').forEach(x => { x.disabled = true; });
+      let kesz = false;
+      const vege = szov => {
+        if (kesz) return; kesz = true; window.removeEventListener('message', onMsg); zar();
+        const s = document.createElement('span'); s.className = 'jelz-l jelz-k'; s.textContent = szov; if (a.isConnected) a.replaceWith(s); illeszt();
+      };
+      function onMsg(ev) {
+        if (ev.source !== window.parent || !ev.data || ev.data.type !== 'quiz-jelzes-v' || String(ev.data.id) !== String(q.id)) return;
+        vege({ kuldve: '✓ Köszönjük, elküldtük.', var: '✓ Köszönjük! A személyes rész bekapcsolása után küldjük el.', sok: 'Mára elérted a jelzések számát.' }[ev.data.allapot] || 'Nem sikerült elküldeni.');
+      }
+      window.addEventListener('message', onMsg);
+      setTimeout(() => vege('Nem sikerült elküldeni.'), 5000);
+      const jel = (answeredChecked || []).map(i => q.options[i]).filter(x => typeof x === 'string').map(x => x.slice(0, 150)).slice(0, 8);
+      postToParent({ type: 'quiz-jelzes', id: q.id, tema: String(q.category || ''), kerdes: String(q.question || '').slice(0, 400), valasz: jel, ok: ok, megj: megj });
+    });
+    setTimeout(() => { const r = f.querySelector('input'); if (r) r.focus(); }, 0);
   }
   // az elrontott válaszok szövege: a ki nem jelölt helyesek és a bejelölt helytelenek
   function rontottValaszok(q) {
