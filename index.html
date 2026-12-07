@@ -1770,9 +1770,12 @@ scoreContainerEl.classList.remove('hidden');
       document.body.classList.toggle('dark-mode');
     });
   }
+// Csak a könyvben (a könyv kvízeinek címe: konyv=1, a napi tesztnél mod=napi): más oldalba (pl. systeme.io) beágyazva
+// a kvíz nem fogja meg az érintéseket, ott a görgetés és a böngésző saját nagyítása a megszokott módon működik.
+var NK_KONYVBEN=(function(){try{var p=new URLSearchParams(location.search);return parent!==window&&(p.get('konyv')==='1'||p.get('mod')==='napi')}catch(e){return false}})();
 // a könyv nagyítása a kvíz fölött is: Ctrl + görgő, érintőpados és két ujjas csippentés, dupla koppintás
 // (ugyanúgy, mint a képeknél; a kvíz csak átadja a mozdulatot, a könyv nagyít)
-(function(){if(parent===window)return;var zp=function(m){try{parent.postMessage(Object.assign({type:'quiz-zoom'},m),'*')}catch(e){}};
+(function(){if(!NK_KONYVBEN)return;var zp=function(m){try{parent.postMessage(Object.assign({type:'quiz-zoom'},m),'*')}catch(e){}};
 addEventListener('wheel',function(e){if(e.ctrlKey||e.metaKey){e.preventDefault();zp({m:'w',dy:e.deltaY,x:e.clientX,y:e.clientY})}},{passive:false});
 addEventListener('gesturestart',function(e){e.preventDefault();zp({m:'gs'})},{passive:false});
 addEventListener('gesturechange',function(e){e.preventDefault();zp({m:'g',s:e.scale,x:e.clientX,y:e.clientY})},{passive:false});
@@ -1787,7 +1790,7 @@ addEventListener('touchend',function(e){if(ket){if(!e.touches.length){ket=false;
  if(most-lt<330&&Math.abs(t.clientX-lx)<40&&Math.abs(t.clientY-ly)<40){lt=0;e.preventDefault();zp({m:'dt',x:t.clientX,y:t.clientY})}else{lt=most;lx=t.clientX;ly=t.clientY}},{passive:false});
 })();
 // a könyv lapozása a kvízen belüli vízszintes húzással
-(function(){var s=null;
+(function(){if(!NK_KONYVBEN)return;var s=null;
 addEventListener('touchstart',function(e){s=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()}:null},{passive:true});
 addEventListener('touchend',function(e){if(!s||e.touches.length)return;var t=e.changedTouches[0],dx=t.clientX-s.x,dy=t.clientY-s.y;
  if(parent!==window&&Math.abs(dx)>60&&Math.abs(dx)>1.5*Math.abs(dy)&&Date.now()-s.t<700)parent.postMessage({type:'quiz-nav',dir:dx<0?1:-1},'*');s=null},{passive:true});
