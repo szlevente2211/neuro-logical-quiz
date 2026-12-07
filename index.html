@@ -1777,7 +1777,8 @@ addEventListener('wheel',function(e){if(e.ctrlKey||e.metaKey){e.preventDefault()
 addEventListener('gesturestart',function(e){e.preventDefault();zp({m:'gs'})},{passive:false});
 addEventListener('gesturechange',function(e){e.preventDefault();zp({m:'g',s:e.scale,x:e.clientX,y:e.clientY})},{passive:false});
 var ket=false,lt=0,lx=0,ly=0,t0=null;
-var pt=function(e){var a=e.touches[0],b=e.touches[1];return{x1:a.clientX,y1:a.clientY,x2:b.clientX,y2:b.clientY}};
+// ido: mikor mérte a kvíz (a könyv ezzel tudja, melyik kerethelyzethez tartozik az ujjak helye)
+var pt=function(e){var a=e.touches[0],b=e.touches[1],i=0;try{i=performance.timeOrigin+e.timeStamp}catch(x){}return{x1:a.clientX,y1:a.clientY,x2:b.clientX,y2:b.clientY,ido:i}};
 addEventListener('touchstart',function(e){if(e.touches.length===2){ket=true;zp(Object.assign({m:'ts'},pt(e)))}else if(e.touches.length===1)t0={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),el:e.target}},{passive:true});
 addEventListener('touchmove',function(e){if(ket&&e.touches.length===2){e.preventDefault();zp(Object.assign({m:'t'},pt(e)))}},{passive:false});
 addEventListener('touchend',function(e){if(ket){if(!e.touches.length){ket=false;zp({m:'te'})}t0=null;return}
