@@ -1350,9 +1350,11 @@ scoreContainerEl.classList.remove('hidden');
   try { napiCimkek = JSON.parse(sessionStorage.getItem(CIMKE_K) || '{}') || {}; } catch (e) { napiCimkek = {}; }
   function napiCimkeTesz(C) { napiCimkek = C; try { sessionStorage.setItem(CIMKE_K, JSON.stringify(C)); } catch (e) {} }
   const CIMKE_SZ = { uj: '🆕 Új kérdés', ism: '🔁 Ismétlés – korábban elrontottad', ell: '🧠 Emlékszel még? – ezt már tudtad' };
+  // ha jól válaszolt, de Nehéznek / Jónak jelölte (a könyv küldi: a.jel), az ismétlés felirata ezt mondja
+  const JEL_SZ = { n: '🔁 Ismétlés – ezt korábban nehéznek jelölted', j: '🔁 Ismétlés – ezt korábban jónak jelölted' };
   function napiCimkeMutat(q) {
     const el = document.getElementById('napi-cimke'); if (!el) return;
-    const c = napiCimkek[String(q.id)] || ''; el.className = 'napi-cimke ' + c; el.textContent = CIMKE_SZ[c] || '';
+    const c = napiCimkek[String(q.id)] || ''; el.className = 'napi-cimke ' + c; el.textContent = (c === 'ism' && JEL_SZ[napiCimkek['j:' + q.id]]) || CIMKE_SZ[c] || '';
   }
   // ebben a körben (vizsgamód) a kész elemek közül egy ellenőrzésként visszajön: kérdés ('k') vagy ábraterület ('a')
   let napiEll = '';
@@ -1373,7 +1375,7 @@ scoreContainerEl.classList.remove('hidden');
     const u = Math.min(U.length, hely - r);
     if (u < hely - r) r = Math.min(H.length, hely - u);
     const elol = keverd(U.slice(0, u).concat(ell ? [ell] : [])), veg = H.slice(0, r);
-    elol.forEach(q => { C[String(q.id)] = q === ell ? 'ell' : 'uj'; }); veg.forEach(q => { C[String(q.id)] = 'ism'; });
+    elol.forEach(q => { C[String(q.id)] = q === ell ? 'ell' : 'uj'; }); veg.forEach(q => { C[String(q.id)] = 'ism'; const j = a && a.jel && a.jel[String(q.id)]; if (j) C['j:' + q.id] = j; });
     napiCimkeTesz(C);
     return elol.concat(veg);
   }
@@ -1780,11 +1782,16 @@ addEventListener('wheel',function(e){if(e.ctrlKey||e.metaKey){e.preventDefault()
 addEventListener('gesturestart',function(e){e.preventDefault();zp({m:'gs'})},{passive:false});
 addEventListener('gesturechange',function(e){e.preventDefault();zp({m:'g',s:e.scale,x:e.clientX,y:e.clientY})},{passive:false});
 var ket=false,lt=0,lx=0,ly=0,t0=null;
+// nagyított könyvben az egy ujjas húzás a könyv lapját mozgatja (a kvíz maga nem görgethető); a könyv jelzi, ha nagyítva van.
+// Ahol a kvízben görgethető rész van (pl. hosszú magyarázat), ott az görget.
+var nagy=false,p1=null;addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.type==='konyv-nagyitva')nagy=!!e.data.z});
+var gorgo=function(el){for(;el&&el.nodeType===1&&el!==document.body&&el!==document.documentElement;el=el.parentElement){var s=getComputedStyle(el);if((/(auto|scroll)/.test(s.overflowY)&&el.scrollHeight>el.clientHeight+1)||(/(auto|scroll)/.test(s.overflowX)&&el.scrollWidth>el.clientWidth+1))return true}return false};
 // ido: mikor mérte a kvíz; sx/sy: az ujjak helye a képernyőn (nem függ a kvízkeret nagyításától: a könyv ebből nagyít)
 var pt=function(e){var a=e.touches[0],b=e.touches[1],i=0;try{i=performance.timeOrigin+e.timeStamp}catch(x){}return{x1:a.clientX,y1:a.clientY,x2:b.clientX,y2:b.clientY,ido:i,sx1:a.screenX,sy1:a.screenY,sx2:b.screenX,sy2:b.screenY}};
-addEventListener('touchstart',function(e){if(e.touches.length===2){ket=true;zp(Object.assign({m:'ts'},pt(e)))}else if(e.touches.length===1)t0={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),el:e.target}},{passive:true});
-addEventListener('touchmove',function(e){if(ket&&e.touches.length===2){e.preventDefault();zp(Object.assign({m:'t'},pt(e)))}},{passive:false});
-addEventListener('touchend',function(e){if(ket){if(!e.touches.length){ket=false;zp({m:'te'})}t0=null;return}
+addEventListener('touchstart',function(e){if(e.touches.length===2){ket=true;if(p1&&p1.m)zp({m:'pv'});p1=null;zp(Object.assign({m:'ts'},pt(e)))}else if(e.touches.length===1){t0={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),el:e.target};p1=nagy&&!gorgo(e.target)?{x:e.touches[0].screenX,y:e.touches[0].screenY,m:false}:null;if(p1)zp({m:'ps'})}},{passive:true});
+addEventListener('touchmove',function(e){if(ket&&e.touches.length===2){e.preventDefault();zp(Object.assign({m:'t'},pt(e)));return}
+ if(p1&&e.touches.length===1){var a=e.touches[0];e.preventDefault();p1.m=true;zp({m:'p',dx:a.screenX-p1.x,dy:a.screenY-p1.y});p1.x=a.screenX;p1.y=a.screenY}},{passive:false});
+addEventListener('touchend',function(e){if(p1&&!e.touches.length){if(p1.m)zp({m:'pv'});p1=null}if(ket){if(!e.touches.length){ket=false;zp({m:'te'})}t0=null;return}
  if(!t0||e.touches.length)return;var t=e.changedTouches[0],el=t0.el,ok=Math.abs(t.clientX-t0.x)<12&&Math.abs(t.clientY-t0.y)<12&&Date.now()-t0.t<300;t0=null;
  if(!ok||(el.closest&&el.closest('button,input,label,.option-item,a')))return;var most=Date.now();
  if(most-lt<330&&Math.abs(t.clientX-lx)<40&&Math.abs(t.clientY-ly)<40){lt=0;e.preventDefault();zp({m:'dt',x:t.clientX,y:t.clientY})}else{lt=most;lx=t.clientX;ly=t.clientY}},{passive:false});
