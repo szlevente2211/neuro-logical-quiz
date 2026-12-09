@@ -1758,6 +1758,35 @@ scoreContainerEl.classList.remove('hidden');
   if ('ResizeObserver' in window) {
     new ResizeObserver(reportHeight).observe(document.body);
   }
+
+  /* A KÁRTYA TERÜLETE A KÖNYVNEK (önálló, a fenti magasságjelzést nem érinti):
+   * a könyvbe ágyazva elküldi a látható kvízkártya helyét és méretét, hogy a hallgató jegyzete pontosan azt fedje le.
+   * A keret méretét ez nem befolyásolja; csak változáskor küld. */
+  (function () {
+    if (window.parent === window || !BEAGY) return;
+    var utolso = '', varo = 0;
+    function kuld() {
+      varo = 0;
+      try {
+        var c = document.querySelector('.quiz-container'); if (!c) return;
+        var L = Infinity, T = Infinity, R = -Infinity, B = -Infinity;
+        for (var i = 0; i < c.children.length; i++) {
+          var e = c.children[i]; if (e.offsetParent === null) continue;
+          var r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+          L = Math.min(L, r.left); T = Math.min(T, r.top); R = Math.max(R, r.right); B = Math.max(B, r.bottom);
+        }
+        if (!isFinite(L)) return;
+        var sx = window.scrollX || 0, sy = window.scrollY || 0;
+        var x = { type: 'quiz-terulet', l: Math.round(L + sx), t: Math.round(T + sy), w: Math.round(R - L), h: Math.round(B - T) };
+        var kk = x.l + ',' + x.t + ',' + x.w + ',' + x.h; if (kk === utolso) return; utolso = kk;
+        window.parent.postMessage(x, '*');
+      } catch (err) {}
+    }
+    function jelez() { if (!varo) varo = setTimeout(kuld, 60); }
+    if ('ResizeObserver' in window) new ResizeObserver(jelez).observe(document.body);
+    if ('MutationObserver' in window) new MutationObserver(jelez).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+    window.addEventListener('load', jelez); window.addEventListener('resize', jelez); jelez();
+  })();
   window.addEventListener('load', reportHeight);
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(reportHeight);
