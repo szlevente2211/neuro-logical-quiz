@@ -574,6 +574,13 @@ let questionResults = [];
       if (window.parent !== window) window.parent.postMessage(msg, '*');
     } catch (e) {}
   }
+  // a könyvnek: a kvíz első tartalma (kérdés, eredmény vagy üzenet) kirajzolódott – a könyv ekkor élesíti ki a homályból
+  var keszJelzett = false;
+  function keszJelez() {
+    if (keszJelzett || window.parent === window) return; keszJelzett = true;
+    var kuldve = false; function k() { if (!kuldve) { kuldve = true; postToParent({ type: 'quiz-kesz' }); } }
+    requestAnimationFrame(function () { requestAnimationFrame(k); }); setTimeout(k, 150); // rejtett lapon a rAF nem fut
+  }
 
   // Görgetés kérése a beágyazó oldaltól ('bottom' = a kvíz aljára, 'top' = a tetejére).
   // A kis késleltetés azért kell, hogy a beágyazó oldal előbb megkapja az új magasságot.
@@ -908,6 +915,7 @@ let questionResults = [];
 
     // Haladás mentése (frissítés után innen folytatódik)
     saveProgress();
+    keszJelez();
   }
 
   /******************************************************
@@ -1258,6 +1266,7 @@ function renderFinalFeedback(finalScore) {
     postToParent({ type: 'quiz-proba-kesz', qr: qr, kilep: !!kilep });
   }
   function endQuiz() {
+    setTimeout(keszJelez, 0);
     if (NAPI) { napiVege(); return; }
     if (PROBA && window.parent !== window) { probaKesz(false); return; }
     clearInterval(timerInterval);
@@ -1435,6 +1444,7 @@ scoreContainerEl.classList.remove('hidden');
       a: ((a.abra && a.abra.maRossz) || []).map(String).filter(x => !o.a.includes(x)) };
   }
   function napiUzenet(cim, szoveg, gomb) {
+    setTimeout(keszJelez, 0);
     clearProgress();
     document.getElementById('quiz-layout').style.display = 'none';
     scorePercentEl.textContent = '';
