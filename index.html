@@ -764,6 +764,7 @@ let questionResults = [];
   console.error('Kérdésbank betöltési hiba:', error);
   questionTextEl.textContent =
     'A kérdésbank betöltése sikertelen: ' + error.message;
+  setTimeout(keszJelez, 0);
 }
 });
 
