@@ -574,6 +574,16 @@ let questionResults = [];
       if (window.parent !== window) window.parent.postMessage(msg, '*');
     } catch (e) {}
   }
+  // a könyvnek: szövegmezőbe kattintanak / gépelnek – ilyenkor a könyv nem veszi vissza a fókuszt (és nem méretez újra)
+  (function () {
+    if (window.parent === window) return;
+    var szov = function (el) { return !!(el && el.matches && el.matches('textarea, input[type=text], input[type=date], input:not([type])')); };
+    var be = false, jel = function (v) { if (v === be) return; be = v; postToParent({ type: 'quiz-gepel', v: v }); };
+    document.addEventListener('pointerdown', function (e) { if (szov(e.target)) jel(true); }, true);
+    document.addEventListener('touchstart', function (e) { if (szov(e.target)) jel(true); }, { capture: true, passive: true });
+    document.addEventListener('focusin', function (e) { if (szov(e.target)) jel(true); }, true);
+    document.addEventListener('focusout', function () { setTimeout(function () { if (!szov(document.activeElement)) jel(false); }, 0); }, true);
+  })();
   // a könyvnek: a kvíz első tartalma (kérdés, eredmény vagy üzenet) kirajzolódott – a könyv ekkor élesíti ki a homályból
   var keszJelzett = false;
   function keszJelez() {
@@ -1606,6 +1616,7 @@ scoreContainerEl.classList.remove('hidden');
       const jel = (answeredChecked || []).map(i => q.options[i]).filter(x => typeof x === 'string').map(x => x.slice(0, 150)).slice(0, 8);
       postToParent({ type: 'quiz-jelzes', id: q.id, tema: String(q.category || ''), kerdes: String(q.question || '').slice(0, 400), valasz: jel, ok: ok, megj: megj });
     });
+    f.querySelectorAll('input[name=ok]').forEach(r => r.addEventListener('change', () => { const t = f.querySelector('textarea'); if (r.checked && r.value === 'Egyéb' && t) { t.placeholder = 'Írd le röviden, mi a hiba'; t.focus(); } }));
     setTimeout(() => { const r = f.querySelector('input'); if (r) r.focus(); }, 0);
   }
   // az elrontott válaszok szövege: a ki nem jelölt helyesek és a bejelölt helytelenek
