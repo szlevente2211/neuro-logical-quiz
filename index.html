@@ -1379,7 +1379,7 @@ scoreContainerEl.classList.remove('hidden');
     napiCimkeTesz(C);
     return elol.concat(veg);
   }
-  // a vizsga dátuma a záróképernyőn: megadás, módosítás, törlés (a könyv menti a személyes részbe); vizsgamódban próbavizsga
+  // a vizsga dátuma a záróképernyőn: megadás, módosítás, törlés (a könyv menti a saját haladásba); vizsgamódban próbavizsga
   function napiVizsgaSor(hova) {
     if (!napiA || napiA.nincs) return;
     const d = document.createElement('div'); d.className = 'napi-vizsga';
@@ -1485,7 +1485,7 @@ scoreContainerEl.classList.remove('hidden');
     const a = await napiKer(tobb);
     if (a && !a.nincs) napiA = a;
     if (!a) { napiUzenet('A napi teszt most nem tölthető be.', 'Ellenőrizd a kapcsolatot, és nyisd meg újra ezt az oldalt.', false); return; }
-    if (a.nincs) { napiUzenet('A napi teszt a személyes részhez tartozik.', 'Kapcsold be a személyes részt, és nyisd meg újra ezt az oldalt.', false); return; }
+    if (a.nincs) { napiUzenet('A napi teszt a saját haladáshoz tartozik.', 'Kapcsold be a saját haladást, és nyisd meg újra ezt az oldalt.', false); return; }
     if (mod !== 'hibak' && napiUtolso(a) && napiCsak() === null && ((a.hibas || []).length || (a.abra && (a.abra.hibas || []).length))) { napiUtolsoKerdes(tobb, mod); return; }
     napiHibak = mod === 'hibak'; napiSzabad = napiHibak || korMa() >= NAPI_KOR;
     // vizsgamód: a kör ellenőrzése (egy kész elem) kérdés vagy ábraterület, véletlenszerűen abból, amiből van kész
@@ -1556,8 +1556,8 @@ scoreContainerEl.classList.remove('hidden');
     });
     feedbackEl.appendChild(d);
   }
-  // „⚑ Hibás a kérdés?”: a hallgató jelezheti az elírást, a rossz megoldást stb.; a könyv a személyes részével továbbítja a szerkesztőnek.
-  // Csak a könyvbe ágyazva (napi teszt, lecke végi kvíz); a könyv válaszol: kuldve / var (a személyes rész bekapcsolása után megy) / sok (napi keret)
+  // „⚑ Hibás a kérdés?”: a hallgató jelezheti az elírást, a rossz megoldást stb.; a könyv a saját haladásával továbbítja a szerkesztőnek.
+  // Csak a könyvbe ágyazva (napi teszt, lecke végi kvíz); a könyv válaszol: kuldve / var (a saját haladás bekapcsolása után megy) / sok (napi keret)
   function jelzLink(q) {
     if (window.parent === window || !(NAPI || qs.get('konyv') === '1')) return;
     const a = document.createElement('button'); a.type = 'button'; a.className = 'jelz-l'; a.textContent = '⚑ Hibás a kérdés?';
@@ -1588,7 +1588,7 @@ scoreContainerEl.classList.remove('hidden');
       };
       function onMsg(ev) {
         if (ev.source !== window.parent || !ev.data || ev.data.type !== 'quiz-jelzes-v' || String(ev.data.id) !== String(q.id)) return;
-        vege({ kuldve: '✓ Köszönjük, elküldtük.', var: '✓ Köszönjük! A személyes rész bekapcsolása után küldjük el.', sok: 'Mára elérted a jelzések számát.' }[ev.data.allapot] || 'Nem sikerült elküldeni.');
+        vege({ kuldve: '✓ Köszönjük, elküldtük.', var: '✓ Köszönjük! A saját haladás bekapcsolása után küldjük el.', sok: 'Mára elérted a jelzések számát.' }[ev.data.allapot] || 'Nem sikerült elküldeni.');
       }
       window.addEventListener('message', onMsg);
       setTimeout(() => vege('Nem sikerült elküldeni.'), 5000);
